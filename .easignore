@@ -1,0 +1,138 @@
+# EAS reads this from the git root and uses it INSTEAD of every .gitignore.
+# Keep the ignore rules below, or local secrets and dependencies get uploaded.
+
+# IDE and editors
+.idea/
+.vscode/
+
+# Dependencies
+node_modules/
+/node_modules
+/.pnp
+.pnp.js
+.yarn/install-state.gz
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Testing
+/coverage
+
+# Next.js
+/.next/
+/out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Production builds
+/build
+dist/
+dist
+
+# Secrets / credentials
+*token.json*
+*credentials.json*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Environment files — keep committed *.env.example templates
+*.env
+*.env.*
+!.env.example
+!**/.env.example
+.env*.local
+
+# Logs and debug files
+npm-debug.log*
+npm-debug.*
+yarn-debug.log*
+yarn-debug.*
+yarn-error.log*
+yarn-error.*
+.pnpm-debug.log*
+dump.rdb
+
+# System files
+.DS_Store
+*.pem
+
+# Python
+__pycache__/
+*pyc*
+venv/
+.venv/
+
+# Development tools
+chainlit.md
+.chainlit
+.ipynb_checkpoints/
+.ac
+
+# Deployment
+.vercel
+
+# Data and databases
+agenthub/agents/youtube/db
+
+# Archive files and large assets
+**/*.zip
+**/*.tar.gz
+**/*.tar
+**/*.tgz
+*.pack
+*.deb
+*.dylib
+
+# Build caches
+.cache/
+.expo/
+web-build/
+expo-env.d.ts
+.kotlin/
+*.orig.*
+.metro-health-check*
+.metro-cache/
+app-example
+
+# Mobile development
+android-sdk/
+
+# Local-only backend probe / smoke / e2e scripts
+backend/ur_probe_*.py
+backend/ur_smoke_*.py
+backend/ur_e2e_*.py
+backend/_probe_*.py
+backend/ur_*_probe.py
+backend/ur_webhook_test.py
+backend/ur_mint_test_urid.py
+backend/backfill_onboarding_emails.py
+backend/deploy_ambire_mantle.py
+
+# Local-only root probes
+/tests/
+/scripts/
+
+# Local-only Robinhood lockup deploy
+/lockup/
+
+# Leftover agent identity file
+/.gitconfig
+
+# The Android job only compiles frontend/. The rest of this repo was in the
+# 539 MB archive: git history alone is ~742 MB packed, plus web avatars.
+.git
+/web
+/backend
+/workers
+/showcase
+/contracts
+/docs
+
+# Local Firebase client files stay off GitHub, but the native build needs them.
+!frontend/google-services.json
+!frontend/GoogleService-Info.plist
