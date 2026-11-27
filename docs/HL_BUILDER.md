@@ -184,9 +184,9 @@ Official builder registration: [Builder codes](https://hyperliquid.gitbook.io/hy
 
 ## HIP-3 deployer assets
 
-HyperTrade supports HIP-3 permissionless perp deployers (tradeXYZ `xyz:*`, EntropyIO `io:*`, …) alongside native HL core markets. Protocol identity is always `{dex}:{COIN}` (e.g. `xyz:SNDK`, `io:ANTH`). The app only surfaces markets you **allowlist in `ASSET_METADATA`** — HL can list a ticker on-chain and it still won’t appear until you add metadata + UI wiring below. Enabled dexs (`xyz` + `io` by default) control subscribe/fund/fetch only; they do **not** auto-list every `perpDexs` venue (Felix, cash/USDT, …). You can also **strip** deployers / categories and ship a niche catalog without changing HL signing or Bridge2.
+HyperTrade supports HIP-3 permissionless perp deployers (tradeXYZ `xyz:*`, EntropyIO `io:*`, …) alongside native HL core markets. Protocol identity is always `{dex}:{COIN}` (e.g. `xyz:SNDK`, `xyz:ANT`). The app only surfaces markets you **allowlist in `ASSET_METADATA`** — HL can list a ticker on-chain and it still won’t appear until you add metadata + UI wiring below. Enabled dexs (`xyz` + `io` by default) control subscribe/fund/fetch only; they do **not** auto-list every `perpDexs` venue (Felix, cash/USDT, …). You can also **strip** deployers / categories and ship a niche catalog without changing HL signing or Bridge2.
 
-Default enabled dexs: backend `HIP3_ENABLED_DEXES`, mobile `EXPO_PUBLIC_HIP3_ENABLED_DEXES` (comma-separated, 2–4 letter names). Unset → `xyz,io`. AI agents may trade **catalogued** `xyz:*` and `io:*` (`SUPPORTED_HIP3_DEXES`); pre-IPO / exclude lists still block names like `io:ANTH`.
+Default enabled dexs: backend `HIP3_ENABLED_DEXES`, mobile `EXPO_PUBLIC_HIP3_ENABLED_DEXES` (comma-separated, 2–4 letter names). Unset → `xyz,io`. AI agents may trade **catalogued** `xyz:*` and `io:*` (`SUPPORTED_HIP3_DEXES`); pre-IPO / exclude lists still block names that are `isPreIpo` or in the exclude set. Anthropic is the live Nasdaq perp `xyz:ANT` (the EntropyIO pre-IPO `io:ANTH` id redirects to it).
 
 ---
 
@@ -210,9 +210,8 @@ Minimal shape:
 # HIP-3 / XYZ (example stock) — omitted dex defaults to xyz
 "CXMT": {"name": "ChangXin Technology", "symbol": "CXMT", "category": "stock", "icon": "💻"},
 
-# HIP-3 / other dex (EntropyIO test listing). `dex` is required so io:SNDK
-# cannot collide with xyz:SNDK.
-"ANTH": {"name": "Anthropic", "symbol": "ANTH", "category": "stock", "icon": "🤖", "isPreIpo": True, "dex": "io"},
+# Live Nasdaq equity perp on xyz (omitted dex). Anthropic IPO Nov 2026.
+"ANT": {"name": "Anthropic", "symbol": "ANT", "category": "stock", "icon": "🤖"},
 ```
 
 Useful flags / fields:

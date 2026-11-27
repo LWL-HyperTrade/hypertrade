@@ -7,8 +7,8 @@
  * intentionally kept (real US ETFs with options). GOLD + SILVER are
  * kept (Massive GLD/SLV proxy options + DXY/EMA metals stack).
  *
- * Pre-IPO (`isPreIpo`, e.g. `io:ANTH`) is also blocked in the picker even
- * if a coin is missing here.
+ * Pre-IPO (`isPreIpo`) is also blocked in the picker even if a coin is
+ * missing here.
  */
 export const AI_AGENT_HIP3_EXCLUDED_COINS: ReadonlySet<string> = new Set([
   // Stocks — no usable US underlier / options identity
@@ -17,8 +17,6 @@ export const AI_AGENT_HIP3_EXCLUDED_COINS: ReadonlySet<string> = new Set([
   'BOT',
   'CXMT',
   'UNITREE',
-  // EntropyIO pre-IPO (market-cap quote, no listed options underlier)
-  'ANTH',
   // Forex — deferred
   'EUR',
   'JPY',

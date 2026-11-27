@@ -4,7 +4,7 @@ import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-ico
 import { colors } from '../theme/colors';
 import { hip3DisplaySymbol } from '../lib/hip3Dexes';
 
-/** Strip HIP-3 dex prefix so `xyz:TSLA` / `io:ANTH` resolve like `TSLA` / `ANTH`. */
+/** Strip HIP-3 dex prefix so `xyz:TSLA` / `xyz:ANT` resolve like `TSLA` / `ANT`. */
 function logoLookupKey(symbol: string): string {
   const raw = hip3DisplaySymbol(symbol || '').trim().toUpperCase();
   return raw || 'DEFAULT';
@@ -52,6 +52,7 @@ const ASSET_IMAGES: Record<string, any> = {
   SMSN: require('../../assets/images/symbols/samsung.webp'),
   UNITREE: require('../../assets/images/symbols/unitree.webp'),
   MRNA: require('../../assets/images/symbols/mrna.webp'),
+  ANT: require('../../assets/images/symbols/anth.webp'),
   ANTH: require('../../assets/images/symbols/anth.webp'),
 
   // Index/ETFs
@@ -164,6 +165,7 @@ const ASSET_LOGOS: Record<string, {
   LITE: { type: 'icon', icon: 'logo-lite', iconSet: 'ionicons', bgColor: '#005288', textColor: '#fff' },
   UNITREE: { type: 'icon', icon: 'logo-unitree', iconSet: 'ionicons', bgColor: '#005288', textColor: '#fff' },
   MRNA: { type: 'icon', icon: 'logo-mrna', iconSet: 'ionicons', bgColor: '#005288', textColor: '#fff' },
+  ANT: { type: 'text', text: 'A', bgColor: '#D97757', textColor: '#fff' },
   ANTH: { type: 'text', text: 'A', bgColor: '#D97757', textColor: '#fff' },
   // Commodities
   GOLD: { type: 'icon', icon: 'cube', iconSet: 'material', bgColor: '#FFD700', textColor: '#8B4513' },

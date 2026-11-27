@@ -1146,10 +1146,32 @@ HIP3_DEXES = enabled_hip3_dexes()
 HL_CANDLE_SYMBOL_ALIASES: Dict[str, str] = {
     "SKHX": "SKHY",
 }
+# Retired catalog ids → live `{dex}:{COIN}`. Dex can change, so this is not a
+# same-venue candle alias (do not put ANTH in HL_CANDLE_SYMBOL_ALIASES).
+# 2026-11-27: Anthropic IPO'd (Nasdaq: ANT). tradeXYZ perp is xyz:ANT.
+# EntropyIO io:ANTH / bare ANTH bookmarks resolve to that market.
+_RETIRED_HIP3_LISTINGS: Dict[str, str] = {
+    "ANTH": "xyz:ANT",
+}
+# Manual fundamentals / descriptions stored under the old ticker.
+_FUNDAMENTALS_READ_FALLBACK: Dict[str, str] = {
+    "ANT": "ANTH",
+}
+
+
+def _canonicalize_hip3_listing(coin: str) -> str:
+    """Map a retired catalog id onto the live HIP-3 coin. Other ids pass through."""
+    raw = (coin or "").strip()
+    if not raw:
+        return raw
+    base = split_hip3_coin(raw)[1] if ":" in raw else raw
+    live = _RETIRED_HIP3_LISTINGS.get(base.upper())
+    return live if live else raw
 
 
 def _resolve_hl_candle_coin(coin: str) -> str:
     """Map `{dex}:{DISPLAY}` to `{dex}:{HL_NAME}` when the listing uses a different perp symbol."""
+    coin = _canonicalize_hip3_listing(coin)
     if not coin or ":" not in coin:
         return coin
     dex, base = split_hip3_coin(coin)
@@ -1182,21 +1204,10 @@ ASSET_METADATA = {
     "MU": {"name": "Micron", "symbol": "MU", "category": "stock", "icon": "💻"},
     "BABA": {"name": "Alibaba", "symbol": "BABA", "category": "stock", "icon": "🐘"},
     "SNDK": {"name": "Sandisk", "symbol": "SNDK", "category": "stock", "icon": "💾"},
-    # EntropyIO (`io`) pre-IPO — `dex` required so io:SNDK does not collide with xyz:SNDK.
-    "ANTH": {
-        "name": "Anthropic",
-        "symbol": "ANTH",
-        "category": "stock",
-        "icon": "🤖",
-        "isPreIpo": True,
-        "dex": "io",
-        # EntropyIO pre-IPO spec — https://docs.entropy.io/asset-directory/pre-ipo-assets
-        # Operator may revise L/U/OI on the same cadence as other HIP-3 caps.
-        "preIpoBoundLow": 300,
-        "preIpoBoundHigh": 4200,
-        "openInterestCapLabel": "3M",
-        "preIpoMcapQuote": True,
-    },
+    # Anthropic — live Nasdaq equity perp (IPO Nov 2026). tradeXYZ `xyz:ANT`.
+    # Replaces EntropyIO pre-IPO `io:ANTH`. Do NOT set isPreIpo.
+    # Logo stays anth.webp (registered under ANT and ANTH).
+    "ANT": {"name": "Anthropic", "symbol": "ANT", "category": "stock", "icon": "🤖"},
     "CRCL": {"name": "Circle", "symbol": "CRCL", "category": "stock", "icon": "🔄"},
     "CRWV": {"name": "CoreWeave", "symbol": "CRWV", "category": "stock", "icon": "☁️"},
     # SpaceX — live Nasdaq equity perp (IPO Jun 2026). Do NOT set isPreIpo.
@@ -1292,6 +1303,9 @@ def _prefix_catalog_hip3_coin(bare: str) -> str:
     raw = (bare or "").strip()
     if not raw:
         return raw
+    canon = _canonicalize_hip3_listing(raw)
+    if canon != raw:
+        return canon
     if ":" in raw:
         return raw
     meta = ASSET_METADATA.get(raw) or ASSET_METADATA.get(raw.upper())
@@ -6155,8 +6169,11 @@ async def get_asset_detail(coin: str):
             logger.error(f"Error fetching asset {coin}: {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
-    # Check if coin is a display symbol (e.g., "NDX100") that needs to be resolved to actual coin name
+    # Check if coin is a display symbol (e.g., "NDX100") that needs to be resolved to actual coin name.
+    # Retired ids (ANTH / io:ANTH) become the live coin before the dex split.
     original_coin = coin
+    if coin not in CRYPTO_COINS and coin not in FOREX_COINS:
+        coin = _canonicalize_hip3_listing(coin)
     if coin not in CRYPTO_COINS and coin not in FOREX_COINS and ":" not in coin:
         coin = _prefix_catalog_hip3_coin(coin)
     
@@ -6441,11 +6458,16 @@ def _gemini_clock_context() -> Dict[str, Any]:
 
 # Ask AI ticker collisions — Google Search often resolves these to a different issuer.
 _GEMINI_ISSUER_HINTS: Dict[str, str] = {
+    "ANT": (
+        "ANT on this venue is Anthropic PBC Class A common stock (Nasdaq: ANT), "
+        "the American AI lab that builds Claude (founded by Dario Amodei). "
+        "Search 'Anthropic', 'Anthropic Claude', 'Nasdaq ANT'. "
+        "Do not analyze a different issuer that only shares the ticker ANT."
+    ),
     "ANTH": (
-        "ANTH on this venue is Anthropic PBC, the American AI lab that builds Claude "
-        "(founded by Dario Amodei). Search 'Anthropic AI', 'Anthropic Claude', "
-        "'Anthropic valuation', 'Anthropic funding'. Do not analyze Anthera "
-        "Pharmaceuticals, Anthracite, or any other listed/OTC name that uses ANTH."
+        "ANTH was the pre-IPO ticker for Anthropic PBC. The live market is ANT "
+        "(Nasdaq: ANT), the American AI lab that builds Claude (founded by Dario Amodei). "
+        "Do not analyze Anthera Pharmaceuticals, Anthracite, or any other ANTH namesake."
     ),
 }
 
@@ -7068,7 +7090,7 @@ async def get_candles(
         # and break the lookup. Leave coin as-is.
         pass
     elif ":" not in coin and coin not in CRYPTO_COINS and coin not in FOREX_COINS:
-        # Auto-prefix from catalog dex (ANTH → io:ANTH). Unlisted tickers stay xyz: for back-compat.
+        # Auto-prefix from catalog dex (ANT → xyz:ANT). Unlisted tickers stay xyz: for back-compat.
         coin = _prefix_catalog_hip3_coin(coin)
     elif coin in CRYPTO_COINS or coin in FOREX_COINS:
         # Resolve to actual main-exchange universe name (case-insensitive)
@@ -7452,7 +7474,7 @@ async def _coingecko_supply_loop():
 # and must not be synced from Finnhub. Manual stock_fundamentals rows
 # (especially description) are still readable via GET. SPCX was pre-IPO but
 # is now live on Nasdaq (June 2026); keep isPreIpo off ASSET_METADATA so it
-# syncs again.
+# syncs again. ANT (Anthropic, Nasdaq) is the same: live xyz perp, not pre-IPO.
 # The SPCX ticker was recycled — Finnhub may lag or briefly return the old
 # issuer; _FINNHUB_PROFILE_NAME_GUARDS rejects mismatched profile names.
 # SKHY is a US Nasdaq ADS — Finnhub can sync it. SMSN remains KR-only.
@@ -7468,6 +7490,7 @@ _FINNHUB_PROFILE_NAME_GUARDS: Dict[str, tuple] = {
     "UNITREE": ("unitree",),
     "BOT": ("Robostrategy", "Robostrategy, Inc.", "RoboStrategy Inc.", "Robo Strategy"),
     "SKHY": ("sk hynix", "skhynix", "hynix"),
+    "ANT": ("anthropic",),
 }
 # Suppress 52-week range for this many days after IPO — Finnhub often still
 # carries the prior issuer's range on recycled tickers (SPCX pre-SpaceX).
@@ -7650,6 +7673,20 @@ _stock_fund_cache_ts: float = 0
 _STOCK_FUND_CACHE_TTL = 300  # 5 min in-memory TTL
 
 
+def _stock_fundamentals_row(sym: str) -> Optional[dict]:
+    """Catalog row, with the retired ticker's description if the new row has none."""
+    row = _stock_fund_mem_cache.get(sym)
+    alt_key = _FUNDAMENTALS_READ_FALLBACK.get(sym)
+    alt = _stock_fund_mem_cache.get(alt_key) if alt_key else None
+    if row is None:
+        return alt
+    if alt and not row.get("description") and alt.get("description"):
+        merged = dict(row)
+        merged["description"] = alt["description"]
+        return merged
+    return row
+
+
 @api_router.get("/stock-fundamentals/{symbol}")
 async def get_stock_fundamentals(symbol: str):
     """Return cached stock fundamentals for a symbol.
@@ -7675,7 +7712,7 @@ async def get_stock_fundamentals(symbol: str):
             _stock_fund_cache_ts = now
         except Exception as e:
             logger.error("Failed to fetch stock_fundamentals: %s", e)
-    row = _stock_fund_mem_cache.get(sym)
+    row = _stock_fundamentals_row(sym)
     if not row:
         return _empty_stock_fundamentals_row(sym)
     return _sanitize_fundamentals_row_for_read(row)
@@ -7705,6 +7742,10 @@ async def get_asset_description(symbol: str, lang: str = "en"):
         except Exception as e:
             logger.error("Failed to fetch asset_descriptions: %s", e)
     desc = _asset_desc_cache.get((sym, lang)) or _asset_desc_cache.get((sym, "en"))
+    if not desc:
+        alt = _FUNDAMENTALS_READ_FALLBACK.get(sym)
+        if alt:
+            desc = _asset_desc_cache.get((alt, lang)) or _asset_desc_cache.get((alt, "en"))
     if not desc:
         raise HTTPException(status_code=404, detail="Description not found")
     return {"symbol": sym, "lang": lang, "description": desc}
@@ -8440,9 +8481,9 @@ async def _validate_and_resolve_symbol(symbol: str) -> tuple[str, float | None]:
     Returns (resolved_symbol, current_price) or raises HTTPException if invalid.
     
     - Crypto (BTC, ETH, SOL, etc.) -> Main exchange (HIP-2), no suffix
-    - Everything else -> HIP-3 `{COIN}:{dex}` storage (e.g. GOLD:xyz, ANTH:io)
+    - Everything else -> HIP-3 `{COIN}:{dex}` storage (e.g. GOLD:xyz, ANT:xyz)
     """
-    raw = symbol.strip()
+    raw = _canonicalize_hip3_listing(symbol.strip())
     preferred_dex: str | None = None
     base = raw
     if ":" in raw:
@@ -8474,7 +8515,7 @@ async def _validate_and_resolve_symbol(symbol: str) -> tuple[str, float | None]:
                     price = float(mark_px) if mark_px else None
                     return symbol, price
         
-        # Not on main exchange, check HIP-3 dexes — preferred dex first (io:ANTH).
+        # Not on main exchange, check HIP-3 dexes — preferred dex first (xyz:ANT).
         search_dexes: list[str] = []
         if preferred_dex:
             search_dexes.append(preferred_dex)
@@ -8499,7 +8540,7 @@ async def _validate_and_resolve_symbol(symbol: str) -> tuple[str, float | None]:
                         if catalog_meta is None:
                             continue
                         # Found on HIP-3 (stocks/forex/commodities)
-                        # Store as SYMBOL:dex format (e.g., GOLD:xyz, ANTH:io)
+                        # Store as SYMBOL:dex format (e.g., GOLD:xyz, ANT:xyz)
                         full_symbol = f"{coin_base}:{hip3_dex}"
                         mark_px = hip3_ctxs[i].get("markPx") if i < len(hip3_ctxs) else None
                         price = float(mark_px) if mark_px else None
@@ -9543,20 +9584,21 @@ async def _fetch_current_prices(symbols: List[str]) -> Dict[str, float]:
     
     Handles both formats:
     - Simple symbols (BTC, GOLD) - checks main exchange first, then HIP-3
-    - Full format (AAPL:xyz, ANTH:io, io:ANTH) - checks that HIP-3 dex
+    - Full format (AAPL:xyz, ANT:xyz, xyz:ANT) - checks that HIP-3 dex
     """
     prices = {}
     
     # Normalize symbols: extract base symbol for lookup
-    # "AAPL:xyz" / "io:ANTH" -> base ticker + dex name
+    # "AAPL:xyz" / "xyz:ANT" -> base ticker + dex name
     # "BTC" -> base="BTC", dex=None
     symbol_map: Dict[str, tuple[str, Optional[str]]] = {}
     for s in symbols:
-        if ":" in s:
-            dex, base = split_hip3_coin(s)
+        canon = _canonicalize_hip3_listing(s)
+        if ":" in canon:
+            dex, base = split_hip3_coin(canon)
             symbol_map[s] = (base, dex)
         else:
-            symbol_map[s] = (s, None)
+            symbol_map[s] = (canon, None)
     
     try:
         # 1. Fetch main exchange meta and asset contexts (crypto) — cached

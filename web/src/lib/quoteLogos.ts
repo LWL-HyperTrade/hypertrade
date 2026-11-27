@@ -106,6 +106,7 @@ const BY_SYMBOL: Record<string, string> = {
   AMD: amd,
   AMC: amc,
   AMZN: amazon,
+  ANT: anth,
   ANTH: anth,
   APT: apt_icon,
   ARB: arb_icon,

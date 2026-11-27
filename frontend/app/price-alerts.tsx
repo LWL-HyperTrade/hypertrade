@@ -47,7 +47,7 @@ import { isHiddenLowLiquidityGoldSpotAsset } from '../src/lib/hiddenMarkets';
 import { formatDisplaySymbol } from '../src/lib/displaySymbols';
 import { hip3DisplaySymbol } from '../src/lib/hip3Dexes';
 
-/** HIP-3 labels: `GOLD:xyz` / `xyz:SNDK` / `io:ANTH` → `GOLD` / `SNDK` / `ANTH`. */
+/** HIP-3 labels: `GOLD:xyz` / `xyz:SNDK` / `xyz:ANT` → `GOLD` / `SNDK` / `ANT`. */
 const getDisplaySymbol = (symbol: string): string => {
   if (!symbol) return symbol;
   const raw = String(symbol).trim();

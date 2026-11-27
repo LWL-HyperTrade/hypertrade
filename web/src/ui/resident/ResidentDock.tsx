@@ -16,6 +16,7 @@ import {
   avatarIdleAnims,
   displayResidentMood,
   formatCycleCountdown,
+  formatResidentPnl,
   msUntilNextHourlyCycle,
   residentAgentPnl,
   residentPublicName,
@@ -172,14 +173,6 @@ export function ResidentDockRestoreButton({
   );
 }
 
-function agentPnl(a: Parameters<typeof residentAgentPnl>[0]): number {
-  return residentAgentPnl(a);
-}
-
-function fmtUsd(n: number): string {
-  const sign = n > 0 ? '+' : n < 0 ? '−' : '';
-  return `${sign}$${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: Math.abs(n) < 100 ? 1 : 0 })}`;
-}
 
 function useCountdown(): string {
   const [label, setLabel] = useState(() => formatCycleCountdown(msUntilNextHourlyCycle()));
@@ -272,7 +265,7 @@ export function ResidentDock({
   const name = residentPublicName(q.data?.agents, persona, tenant.app_name);
   const poster = avatarPosterUrl(avatarTyped);
   const totalPnl = useMemo(
-    () => (q.data?.agents ?? []).reduce((s, a) => s + agentPnl(a), 0),
+    () => formatResidentPnl((q.data?.agents ?? []).reduce((s, a) => s + residentAgentPnl(a), 0)),
     [q.data?.agents],
   );
   const livePip = mood === 'sleep' ? 'bg-fg-subtle' : 'bg-success pulse-dot';
@@ -504,8 +497,8 @@ export function ResidentDock({
                 </div>
               </div>
               <div className="flex items-center justify-between gap-2 px-3 py-2">
-                <span className={`font-mono text-[13px] font-black tabular ${totalPnl > 0 ? 'text-success' : totalPnl < 0 ? 'text-error' : 'text-fg-muted'}`}>
-                  {fmtUsd(totalPnl)}
+                <span className={`font-mono text-[13px] font-black tabular ${totalPnl.tone === 'up' ? 'text-success' : totalPnl.tone === 'down' ? 'text-error' : 'text-fg-muted'}`}>
+                  {totalPnl.text}
                 </span>
                 <span className="text-[10px] font-bold text-fg-subtle">Next decision {countdown}</span>
               </div>

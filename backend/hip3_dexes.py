@@ -1,6 +1,6 @@
 """HIP-3 venue identity for the API.
 
-Protocol code uses `{dex}:{COIN}` (e.g. `xyz:SNDK`, `io:ANTH`). Enabling a dex
+Protocol code uses `{dex}:{COIN}` (e.g. `xyz:SNDK`, `xyz:ANT`). Enabling a dex
 here means we fetch that clearinghouse / meta — catalog tickers are still
 allowlisted in `ASSET_METADATA` (with optional `dex`, default `xyz`).
 """

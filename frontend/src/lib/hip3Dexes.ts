@@ -1,6 +1,6 @@
 /**
  * HIP-3 venue identity. Protocol code must use `{dex}:{COIN}` (e.g. `xyz:SNDK`,
- * `io:ANTH`) — never a bare ticker as a market id.
+ * `xyz:ANT`) — never a bare ticker as a market id.
  *
  * Catalog tickers are still allowlisted in `ASSET_METADATA`. Enabling a dex
  * here only means we subscribe/fund/fetch that clearinghouse. Forks set
@@ -36,7 +36,7 @@ export function isHip3DexName(name: string | null | undefined): boolean {
   const lower = n.toLowerCase();
   if (lower === 'trade.xyz') return true;
   if (enabledHip3Dexes().includes(lower)) return true;
-  // HL coin form is `xyz:SNDK` / `io:ANTH` (lowercase dex). Do not treat
+  // HL coin form is `xyz:SNDK` / `xyz:ANT` (lowercase dex). Do not treat
   // uppercase tickers (`CL`, `GOLD`) as dex names.
   return n === lower && DEX_NAME_RE.test(n);
 }
@@ -61,7 +61,7 @@ export function splitHip3Symbol(
   return { dex: fallback, base: right || left };
 }
 
-/** UI label: `xyz:SNDK` / `SNDK:xyz` / `io:ANTH` → `SNDK` / `ANTH`. Never empty. */
+/** UI label: `xyz:SNDK` / `SNDK:xyz` / `xyz:ANT` → `SNDK` / `ANT`. Never empty. */
 export function hip3DisplaySymbol(symbol: string): string {
   const raw = String(symbol ?? '').trim();
   if (!raw) return raw;

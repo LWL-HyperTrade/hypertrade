@@ -36,6 +36,7 @@ const HIP3_CLASS: Record<string, AssetClass> = {
   CRCL: 'equity',
   CRWV: 'equity',
   SPCX: 'equity',
+  ANT: 'equity',
   CBRS: 'equity',
   IBM: 'equity',
   DELL: 'equity',

@@ -655,7 +655,7 @@ export default function AiAgentsScreen() {
       (a) => !a.isHip3 && !a.isSpotOnly && !a.coin.includes(':') && !a.coin.startsWith('@'),
     );
     // HIP-3 picker: catalog allowlist + supported dexs (`xyz`, `io`).
-    // Pre-IPO (io:ANTH) is never selectable.
+    // Pre-IPO names (isPreIpo) are never selectable.
     const seen = new Set(crypto.map((a) => a.coin.toUpperCase()));
     const hip3 = (hip3Assets?.assets ?? []).filter((a) => {
       const coin = String(a.coin ?? '');

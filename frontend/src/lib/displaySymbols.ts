@@ -20,6 +20,8 @@ import { hip3DisplaySymbol } from './hip3Dexes';
 const DISPLAY_SYMBOL_OVERRIDES: Record<string, string> = {
   CL: 'OIL',
   XYZ100: 'NDX100',
+  // EntropyIO pre-IPO ticker → Nasdaq ANT (xyz:ANT).
+  ANTH: 'ANT',
   // HL-bridged L1 assets on spot
   UBTC: 'BTC',
   UETH: 'ETH',

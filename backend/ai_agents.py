@@ -455,7 +455,6 @@ AI_AGENT_HIP3_EXCLUDED_COINS = frozenset({
     "BOT",
     "CXMT",
     "UNITREE",
-    "ANTH",  # EntropyIO pre-IPO — no listed options underlier
     "EUR",
     "JPY",
     "PLATINUM",
