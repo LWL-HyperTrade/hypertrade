@@ -8,6 +8,12 @@ Open-source reference for building a **mobile-native Hyperliquid builder app** â
 
 ---
 
+## Preview
+
+https://github.com/user-attachments/assets/7c3971da-f9a3-4955-80dd-d28611c6f3e0
+
+
+
 ## What this is
 
 HyperTrade is a production-style **Expo / React Native** app with a **FastAPI** backend:
