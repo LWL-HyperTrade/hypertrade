@@ -478,26 +478,6 @@ export async function getUserAbstractionMode(
   }
 }
 
-export async function getUserDexAbstractionEnabled(userAddress: Hex): Promise<boolean | null> {
-  try {
-    const response = await hlInfoFetch( {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'userDexAbstraction', user: userAddress }),
-    });
-    if (!response.ok) return null;
-    const data = await response.json();
-    if (typeof data === 'boolean') return data;
-    if (data && typeof data === 'object') {
-      if (typeof data.enabled === 'boolean') return data.enabled;
-      if (typeof data.userDexAbstraction === 'boolean') return data.userDexAbstraction;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 export async function getSymbolConverter(): Promise<SymbolConverter> {
   const b = _bucket();
   if (!b.converterPromise) {
@@ -1100,13 +1080,6 @@ export type HyperliquidTradingState = {
    */
   accountAbstractionMode: HyperliquidAbstractionMode | null;
   /**
-   * Legacy HIP-3 DEX abstraction flag from HL's separate
-   * `userDexAbstraction` endpoint. This can expose migrated/hybrid accounts
-   * where `userAbstraction` reports `disabled` but HIP-3 USDC may still
-   * affect main-dex behavior in non-obvious ways.
-   */
-  userDexAbstractionEnabled: boolean | null;
-  /**
    * USDC-only spot balance (excludes other coins). Backs cross positions
    * in `unifiedAccount` / `portfolioMargin` modes. Includes balances on
    * hold (matches HL's own ratio formula).
@@ -1634,7 +1607,7 @@ export async function getHyperliquidTradingState(userAddress: Hex): Promise<Hype
   // `position_value` for the `max(initial, 0.10 × position_value)` cap.
   // Without these, a $300 resting BTC limit lets the slider/JIT think
   // the spot pool is fully transferable when in fact $30 is locked.
-  const [mainState, hip3States, agents, spotState, abstractionMode, userDexAbstractionEnabled, allOpenOrders] = await Promise.all([
+  const [mainState, hip3States, agents, spotState, abstractionMode, allOpenOrders] = await Promise.all([
     info.clearinghouseState({ user: userAddress }),
     Promise.all(
       HIP3_DEXES.map(async (dex) => {
@@ -1651,7 +1624,6 @@ export async function getHyperliquidTradingState(userAddress: Hex): Promise<Hype
     info.extraAgents({ user: userAddress }),
     getSpotClearinghouseState(userAddress).catch(() => null),
     getUserAbstractionMode(userAddress).catch(() => null),
-    getUserDexAbstractionEnabled(userAddress).catch(() => null),
     getOpenOrders(userAddress).catch(() => [] as any[]),
   ]);
 
@@ -1921,7 +1893,6 @@ export async function getHyperliquidTradingState(userAddress: Hex): Promise<Hype
     perpWithdrawableByDex,
     perpInitialMarginAvailableByDex,
     accountAbstractionMode: abstractionMode,
-    userDexAbstractionEnabled,
     spotUsdcBalanceUsd,
     spotUsdcHoldUsd,
     totalIsolatedMarginUsedUsd,
