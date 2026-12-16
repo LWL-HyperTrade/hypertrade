@@ -54,6 +54,8 @@ const ASSET_IMAGES: Record<string, any> = {
   MRNA: require('../../assets/images/symbols/mrna.webp'),
   ANT: require('../../assets/images/symbols/anth.webp'),
   ANTH: require('../../assets/images/symbols/anth.webp'),
+  NBIS: require('../../assets/images/symbols/nbis.webp'),
+  SOXL: require('../../assets/images/symbols/soxl.webp'),
 
   // Index/ETFs
   NDX100: require('../../assets/images/symbols/ndx100.webp'),
@@ -167,6 +169,8 @@ const ASSET_LOGOS: Record<string, {
   MRNA: { type: 'icon', icon: 'logo-mrna', iconSet: 'ionicons', bgColor: '#005288', textColor: '#fff' },
   ANT: { type: 'text', text: 'A', bgColor: '#D97757', textColor: '#fff' },
   ANTH: { type: 'text', text: 'A', bgColor: '#D97757', textColor: '#fff' },
+  NBIS: { type: 'text', text: 'N', bgColor: '#111111', textColor: '#fff' },
+  SOXL: { type: 'text', text: '3X', bgColor: '#1D4ED8', textColor: '#fff' },
   // Commodities
   GOLD: { type: 'icon', icon: 'cube', iconSet: 'material', bgColor: '#FFD700', textColor: '#8B4513' },
   SILVER: { type: 'icon', icon: 'cube', iconSet: 'material', bgColor: '#C0C0C0', textColor: '#2F4F4F' },

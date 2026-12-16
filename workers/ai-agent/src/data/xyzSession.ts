@@ -55,16 +55,30 @@ function etMinutes(hour: number, minute: number): number {
 }
 
 /**
- * US single-name equities: external Sun 20:00 → Fri 20:00 ET;
- * internal Fri 20:00 → Sun 20:00 ET (+ equity holidays treated as internal).
+ * Most US single names are 24/5: external Sun 20:05 → Fri 20:00 ET
+ * (tradeXYZ: Sunday 8:05 PM through Friday 8:00 PM).
+ * PURRDAT and SOXL are 23/5 (Dec 2026): external Sun 21:00 → Fri 20:00, with a
+ * daily internal hour Mon–Thu 20:00–21:00 ET.
+ * Equity holidays are still treated as internal.
  */
-function equityPricingMode(et: { dow: number; hour: number; minute: number }): XyzPricingMode {
+const EQUITY_24_5_SUN_OPEN = etMinutes(20, 5);
+const EQUITY_FRI_CLOSE = etMinutes(20, 0);
+const EQUITY_23_5_COINS = new Set(['PURRDAT', 'SOXL']);
+const EQUITY_23_5_SUN_OPEN = etMinutes(21, 0);
+
+function equityPricingMode(
+  et: { dow: number; hour: number; minute: number },
+  coin: string,
+): XyzPricingMode {
   const m = etMinutes(et.hour, et.minute);
-  const friClose = etMinutes(20, 0);
-  const sunOpen = etMinutes(20, 0);
+  const is235 = EQUITY_23_5_COINS.has(coin);
+  const sunOpen = is235 ? EQUITY_23_5_SUN_OPEN : EQUITY_24_5_SUN_OPEN;
   if (et.dow === 6) return 'internal'; // Saturday
-  if (et.dow === 5 && m >= friClose) return 'internal';
+  if (et.dow === 5 && m >= EQUITY_FRI_CLOSE) return 'internal';
   if (et.dow === 0 && m < sunOpen) return 'internal';
+  if (is235 && et.dow >= 1 && et.dow <= 4 && m >= EQUITY_FRI_CLOSE && m < sunOpen) {
+    return 'internal';
+  }
   return 'external';
 }
 
@@ -115,21 +129,28 @@ const DISCOVERY_BOUND_PCT: Record<string, number> = {
 function modeForClass(
   cls: AssetClass,
   et: { dow: number; hour: number; minute: number },
+  coin: string,
 ): XyzPricingMode {
-  if (cls === 'equity') return equityPricingMode(et);
+  if (cls === 'equity') return equityPricingMode(et, coin);
   if (cls === 'forex') return fxPricingMode(et);
   if (cls === 'index' || cls === 'commodity') return indexCommodityPricingMode(et);
   return 'external';
 }
 
-function windowLabel(mode: XyzPricingMode, cls: AssetClass): string {
+function windowLabel(mode: XyzPricingMode, cls: AssetClass, coin: string): string {
   if (mode === 'maintenance') return 'daily maintenance gap (ET)';
   if (mode === 'internal') {
+    if (cls === 'equity' && EQUITY_23_5_COINS.has(coin)) {
+      return 'internal 23/5 gap (Mon–Thu 20:00–21:00 ET, or Fri 20:00–Sun 21:00)';
+    }
     if (cls === 'equity') return 'internal / weekend–holiday discovery (ET)';
     if (cls === 'forex') return 'internal FX weekend window (ET)';
     return 'internal / extended-session discovery (ET)';
   }
-  if (cls === 'equity') return 'external US equity session (Sun 20:00–Fri 20:00 ET)';
+  if (cls === 'equity' && EQUITY_23_5_COINS.has(coin)) {
+    return 'external 23/5 (Sun 21:00–Fri 20:00 ET, daily 20:00–21:00 internal)';
+  }
+  if (cls === 'equity') return 'external 24/5 (Sun 20:05–Fri 20:00 ET)';
   if (cls === 'forex') return 'external FX session (Sun 17:00–Fri 17:00 ET)';
   return 'external cash/futures session (Sun 18:00–Fri 17:00 ET)';
 }
@@ -142,7 +163,7 @@ export function getXyzSessionContext(
   const coin = coinPart(symbol);
   const assetClass = assetClassOf(symbol);
   const et = etParts(now);
-  const pricingMode = modeForClass(assetClass, et);
+  const pricingMode = modeForClass(assetClass, et, coin);
   const discoveryBoundPct = DISCOVERY_BOUND_PCT[coin] ?? null;
 
   const notes: string[] = [];
@@ -176,7 +197,7 @@ export function getXyzSessionContext(
     coin,
     assetClass,
     pricingMode,
-    windowLabel: windowLabel(pricingMode, assetClass),
+    windowLabel: windowLabel(pricingMode, assetClass, coin),
     discoveryBoundPct,
     notes,
   };

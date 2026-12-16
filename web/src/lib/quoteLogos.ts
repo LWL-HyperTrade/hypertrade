@@ -23,6 +23,7 @@ import cbrs from '../assets/images/symbols/cbrs.webp';
 import ibm from '../assets/images/symbols/ibm.webp';
 import dell from '../assets/images/symbols/dell.webp';
 import avgo from '../assets/images/symbols/avgo.webp';
+import nbis from '../assets/images/symbols/nbis.webp';
 import mrvl from '../assets/images/symbols/mrvl.webp';
 import cost from '../assets/images/symbols/cost.webp';
 import nflx from '../assets/images/symbols/nflx.webp';
@@ -34,6 +35,7 @@ import amc from '../assets/images/symbols/amc-icon.webp';
 import lly from '../assets/images/symbols/lly.webp';
 import baba from '../assets/images/symbols/baba.webp';
 import sndk from '../assets/images/symbols/sndk.webp';
+import soxl from '../assets/images/symbols/soxl.webp';
 import oracle from '../assets/images/symbols/oracle.webp';
 import skhy from '../assets/images/symbols/skhy.webp';
 import samsung from '../assets/images/symbols/samsung.webp';
@@ -165,6 +167,7 @@ const BY_SYMBOL: Record<string, string> = {
   NATGAS: natgas,
   NDX100: ndx100,
   NEAR: near_icon,
+  NBIS: nbis,
   NFLX: nflx,
   NVDA: nvidia,
   OIL: oil,
@@ -185,6 +188,7 @@ const BY_SYMBOL: Record<string, string> = {
   SNDK: sndk,
   SOL: sol_icon,
   SP500: sp500,
+  SOXL: soxl,
   SPCX: spcx,
   SPY: sp500,
   SUI: sui_icon,

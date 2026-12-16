@@ -6,9 +6,10 @@ import type { Asset } from './api';
  * (scoped to the active parent tab).
  */
 export const NEWLY_LISTED_SYMBOLS: readonly string[] = [
+  'SOXL',
+  'NBIS',
   'ANT',
   'SPCX',
-  'PONS',
   'UNITREE',
   'CXMT',
   'SKHY',
@@ -17,7 +18,6 @@ export const NEWLY_LISTED_SYMBOLS: readonly string[] = [
   'AVGO',
   'MRVL',
   'MRNA',
-  'DELL',
   'IBM',
   'CRWV',
   'CRCL',

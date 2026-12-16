@@ -51,6 +51,8 @@ const HIP3_CLASS: Record<string, AssetClass> = {
   LITE: 'equity',
   MRNA: 'equity',
   LLY: 'equity',
+  NBIS: 'equity',
+  SOXL: 'equity',
   // Forex
   EUR: 'forex',
   JPY: 'forex',

@@ -1208,6 +1208,10 @@ ASSET_METADATA = {
     # Replaces EntropyIO pre-IPO `io:ANTH`. Do NOT set isPreIpo.
     # Logo stays anth.webp (registered under ANT and ANTH).
     "ANT": {"name": "Anthropic", "symbol": "ANT", "category": "stock", "icon": "🤖"},
+    # Nebius — Nasdaq NBIS. 24/5 equity perp.
+    "NBIS": {"name": "Nebius", "symbol": "NBIS", "category": "stock", "icon": "💻"},
+    # Direxion Daily Semiconductor Bull 3X. tradeXYZ 23/5 (Sun 21:00–Fri 20:00 ET).
+    "SOXL": {"name": "Direxion Semi Bull 3X", "symbol": "SOXL", "category": "stock", "icon": "📈"},
     "CRCL": {"name": "Circle", "symbol": "CRCL", "category": "stock", "icon": "🔄"},
     "CRWV": {"name": "CoreWeave", "symbol": "CRWV", "category": "stock", "icon": "☁️"},
     # SpaceX — live Nasdaq equity perp (IPO Jun 2026). Do NOT set isPreIpo.
@@ -6393,6 +6397,11 @@ _US_REG_OPEN_MIN = 9 * 60 + 30
 _US_REG_CLOSE_MIN = 16 * 60
 _US_PRE_OPEN_MIN = 4 * 60
 _US_AH_END_MIN = 20 * 60
+# tradeXYZ 24/5 equities: external Sunday 8:05 PM → Friday 8:00 PM ET.
+_XYZ_EQUITY_SUN_OPEN_MIN = 20 * 60 + 5
+# PURRDAT is 23/5: Sunday 9:00 PM open, plus Mon–Thu 8:00–9:00 PM internal.
+_XYZ_23_5_COINS = frozenset({"PURRDAT", "SOXL"})
+_XYZ_23_5_SUN_OPEN_MIN = 21 * 60
 
 
 def _weekday_on_or_before(d: date) -> date:
@@ -6407,6 +6416,28 @@ def _previous_weekday(d: date) -> date:
 
 def _fmt_named_date(d: date) -> str:
     return datetime(d.year, d.month, d.day).strftime("%A, %B %d, %Y")
+
+
+def _xyz_equity_external(now_et: datetime, symbol: str) -> bool:
+    """Whether a HIP-3 equity is in tradeXYZ external pricing right now.
+
+    Default 24/5 names: Sunday 20:05 → Friday 20:00 ET.
+    23/5 names (PURRDAT, SOXL): Sunday 21:00 → Friday 20:00, plus Mon–Thu 20:00–21:00 internal.
+    ``now_et.weekday()`` is Mon=0 … Sun=6.
+    """
+    minutes = now_et.hour * 60 + now_et.minute
+    wd = now_et.weekday()
+    coin = (symbol or "").upper().split(":")[-1]
+    sun_open = _XYZ_23_5_SUN_OPEN_MIN if coin in _XYZ_23_5_COINS else _XYZ_EQUITY_SUN_OPEN_MIN
+    if wd == 5:
+        return False
+    if wd == 4 and minutes >= _US_AH_END_MIN:
+        return False
+    if wd == 6 and minutes < sun_open:
+        return False
+    if coin in _XYZ_23_5_COINS and wd <= 3 and _US_AH_END_MIN <= minutes < sun_open:
+        return False
+    return True
 
 
 def _gemini_clock_context() -> Dict[str, Any]:
@@ -6437,7 +6468,7 @@ def _gemini_clock_context() -> Dict[str, Any]:
         last_cash_close = et_date
 
     xyz_external = True
-    if wd == 5 or (wd == 4 and minutes >= _US_AH_END_MIN) or (wd == 6 and minutes < _US_AH_END_MIN):
+    if wd == 5 or (wd == 4 and minutes >= _US_AH_END_MIN) or (wd == 6 and minutes < _XYZ_EQUITY_SUN_OPEN_MIN):
         xyz_external = False
 
     nearby = []
@@ -6522,7 +6553,13 @@ def _build_gemini_market_prompt(symbol: str, category: str, lang: str = "en") ->
     clock = _gemini_clock_context()
     nearby = clock["nearby_et_dates"]
     last_cash = clock["last_cash_close_label"]
-    xyz_mode = "external (underlying-linked)" if clock["xyz_external"] else "internal / weekend pricing"
+    xyz_external = _xyz_equity_external(clock["now_et"], symbol)
+    xyz_mode = "external (underlying-linked)" if xyz_external else "internal / weekend pricing"
+    sym_u = (symbol or "").upper().split(":")[-1]
+    if sym_u in _XYZ_23_5_COINS:
+        xyz_hours = "Sun 21:00 ET → Fri 20:00 ET, with a daily internal hour Mon–Thu 20:00–21:00 ET"
+    else:
+        xyz_hours = "Sun 20:05 ET → Fri 20:00 ET"
     ident = _gemini_instrument_context(symbol)
     subject = ident["label"]
 
@@ -6534,7 +6571,7 @@ def _build_gemini_market_prompt(symbol: str, category: str, lang: str = "en") ->
     - Nearby calendar dates (ET): {", ".join(nearby)}. Use these weekdays exactly. Never relabel a date (e.g. do not call a Sunday "Friday").
     - Most recent completed US regular cash session (09:30–16:00 ET, Mon–Fri only): {last_cash}. Saturday and Sunday have no NYSE/Nasdaq regular close.
     - Pre-market (~04:00–09:30 ET) and after-hours (~16:00–20:00 ET) exist on weekdays around that regular session — not on Saturday/Sunday.
-    - HIP-3 equity perps (NVDA, AAPL, …) can still print when cash is shut. External hours are Sun 20:00 ET → Fri 20:00 ET; current perp pricing mode: {xyz_mode}. That is not US cash pre-market or a Friday close.
+    - HIP-3 equity perps (NVDA, AAPL, …) can still print when cash is shut. External hours for this name are {xyz_hours}; current perp pricing mode: {xyz_mode}. That is not US cash pre-market or a Friday close.
     - For "last close" / "Friday close" language, cite {last_cash}, not a weekend calendar date.
     """
 
