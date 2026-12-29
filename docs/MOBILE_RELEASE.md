@@ -74,7 +74,7 @@ This is how HyperTrade positions the product. It does **not** remove geo, licens
 
 ### Geo-fencing (USA / OFAC-style blocks)
 
-HyperTrade’s backend geo-fences restricted regions (including the **US**) for faster / cleaner store approval paths; `APPLE_REVIEW_BYPASS` exists for App Review testing. Forks that ship mobile financial UX are **advised to keep similar geo / sanctions controls** unless counsel says otherwise.
+HyperTrade’s backend geo-fences restricted regions (including the **US**) for faster / cleaner store approval paths; `APPLE_REVIEW_BYPASS` exists for App Review testing. The countries, and which of them can still withdraw, are at the top of `backend/geo_block.py`. Lookups use `backend/data/ip-country.mmdb`, refreshed on each Docker build by `update_ip_country.py`; `/api/health` reports `geo_block: on | off | bypassed`. Forks that ship mobile financial UX are **advised to keep similar geo / sanctions controls** unless counsel says otherwise.
 
 **Regulatory posture changes.** Re-check Play / Apple financial policies and your counsel’s guidance before each major release — what worked “as of today” for HyperTrade may not hold forever.
 

@@ -54,6 +54,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from eth_account import Account
 from web3 import Web3
+from web3.exceptions import ContractLogicError
 
 if TYPE_CHECKING:
     # Type-only import so smoke tests / on-chain probes can import this module
@@ -519,6 +520,53 @@ def _build_authorization_for_tx(
     }
 
 
+def _simulate_batch(
+    w3: Web3,
+    *,
+    relayer_address: str,
+    user_address: str,
+    data: Any,
+    value: int,
+    pending_delegate: Optional[str],
+) -> None:
+    """Dry-run EOA.execute(...) with eth_call. Raises instead of broadcasting.
+
+    When the EOA is not delegated yet, the SetCode lands in the same tx, so we
+    use a state override to give it the delegate's code for this call only.
+    Fails closed: if the node cannot simulate, we do not spend.
+    """
+    user = Web3.to_checksum_address(user_address)
+    override: Optional[Dict[str, Any]] = None
+    try:
+        if pending_delegate:
+            code = w3.eth.get_code(Web3.to_checksum_address(pending_delegate))
+            if not code:
+                raise URRelayerError("Ambire delegate has no code on this chain")
+            override = {user: {"code": Web3.to_hex(code)}}
+        w3.eth.call(
+            {
+                "from": Web3.to_checksum_address(relayer_address),
+                "to": user,
+                "value": int(value),
+                "data": data,
+            },
+            "latest",
+            override,
+        )
+    except URRelayerError:
+        raise
+    except ContractLogicError as exc:
+        raise URRelayerError(
+            "This transaction would fail on-chain, so it was not sent. "
+            "Check your balance and try again."
+        ) from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("UR batch simulation unavailable for %s: %s", user, exc)
+        raise URRelayerError(
+            "Could not verify this transaction right now. Please try again shortly."
+        ) from exc
+
+
 def _send_7702_deposit_tx(
     *,
     w3: Web3,
@@ -530,8 +578,12 @@ def _send_7702_deposit_tx(
     user_signature: bytes,
     authorization: Optional[URAuthorization],
     gas_limit: int = 1_500_000,
+    simulate: bool = False,
 ) -> str:
     """Build, sign, and broadcast a type-4 (EIP-7702) transaction.
+
+    `simulate=True` dry-runs the batch first and refuses to broadcast one that
+    would revert, so a bad signature or an empty wallet costs us nothing.
 
     Returns the broadcast tx hash (0x-prefixed hex). Raises on failure.
     """
@@ -590,6 +642,16 @@ def _send_7702_deposit_tx(
             f"Raise UR_RELAYER_MAX_CALL_VALUE_ETH only if a legitimate fee needs it."
         )
 
+    if simulate:
+        _simulate_batch(
+            w3,
+            relayer_address=relayer_address,
+            user_address=user_address,
+            data=data,
+            value=int(total_call_value),
+            pending_delegate=authorization.address if authorization else None,
+        )
+
     tx: Dict[str, Any] = {
         "chainId": int(chain_id),
         "nonce": int(nonce),
@@ -626,8 +688,13 @@ def dispatch_7702_batch_job(
     user_signature: str,
     authorization: Optional[Dict[str, Any]] = None,
     gas_limit: int = 1_500_000,
+    max_call_value_wei: int = 0,
 ) -> Dict[str, str]:
     """Broadcast a gasless EIP-7702 + AmbireAccount.execute batch.
+
+    `calls` MUST already have passed `ur_call_guard`; this function does not
+    decide what is worth sponsoring. `max_call_value_wei` is the most native
+    value the relayer may forward for this job and defaults to none.
 
     Chain- and flow-agnostic. The frontend has already:
       - (Optional) Signed an EIP-7702 SetCode authorization — `authorization`.
@@ -660,6 +727,15 @@ def dispatch_7702_batch_job(
         )
     if not calls:
         raise URRelayerError("dispatch_7702_batch_job: calls list is empty")
+    if sum(int(c.get("value", 0) or 0) for c in calls) > int(max_call_value_wei):
+        raise URRelayerError("Batch forwards more native value than this job allows")
+
+    # The EOA must run OUR audited Ambire build. With any other delegate the
+    # same calldata can do anything, including keeping the forwarded value.
+    try:
+        expected_delegate = ur_chain.get_ambire_7702_delegate(int(source_chain_id))
+    except ValueError as exc:
+        raise URRelayerError(str(exc)) from exc
 
     # Normalise the user's outer signature once (frontend may send 0x-prefixed
     # or bare hex; the rest of the code wants raw bytes).
@@ -707,6 +783,10 @@ def dispatch_7702_batch_job(
                 f"Authorization chain_id {auth_obj.chain_id} does not match "
                 f"source_chain_id {source_chain_id}"
             )
+        if auth_obj.address.lower() != expected_delegate.lower():
+            raise URRelayerError(
+                "Authorization points at an unsupported smart account"
+            )
         # Defense-in-depth: validate the authorization nonce against the
         # authority EOA's actual on-chain nonce BEFORE we burn gas.
         #
@@ -736,12 +816,16 @@ def dispatch_7702_batch_job(
                 Web3.to_checksum_address(user_evm_address), "latest"
             )
         except Exception as exc:  # noqa: BLE001
+            # Fail closed: a dropped SetCode turns the outer tx into a plain
+            # transfer of `value` to the EOA.
             logger.warning(
                 "Could not pre-validate 7702 auth nonce for %s on chain %s: %s",
                 user_evm_address, source_chain_id, exc,
             )
-            authority_nonce = None
-        if authority_nonce is not None and authority_nonce != auth_obj.nonce:
+            raise URRelayerError(
+                "Could not verify your wallet right now. Please try again shortly."
+            ) from exc
+        if authority_nonce != auth_obj.nonce:
             raise URRelayerError(
                 f"7702 authorization nonce mismatch: signed nonce={auth_obj.nonce} "
                 f"but EOA {user_evm_address} has on-chain nonce={authority_nonce}. "
@@ -760,11 +844,9 @@ def dispatch_7702_batch_job(
         # and the job sticks in `submitted` with no balance change.
         #
         # Verify the LIVE on-chain designator points at OUR Ambire delegate
-        # before paying to broadcast. Fail-OPEN on an RPC error so a flaky read
-        # never blocks a legitimate deposit (the nonce-mismatch class of bug is
-        # already covered above for the type-4 path).
+        # before paying to broadcast. Fail CLOSED on an RPC error: we would be
+        # forwarding value to an account whose code we have not seen.
         try:
-            expected_delegate = ur_chain.get_ambire_7702_delegate(int(source_chain_id))
             is_delegated, current_delegate = ur_chain.is_eoa_delegated(
                 int(source_chain_id),
                 user_evm_address,
@@ -775,7 +857,9 @@ def dispatch_7702_batch_job(
                 "Could not pre-check Ambire delegation for %s on chain %s: %s",
                 user_evm_address, source_chain_id, exc,
             )
-            is_delegated, current_delegate = True, None  # fail-open
+            raise URRelayerError(
+                "Could not verify your wallet right now. Please try again shortly."
+            ) from exc
         if not is_delegated:
             raise URRelayerError(
                 f"EOA {user_evm_address} is not delegated to the expected Ambire "
@@ -803,6 +887,7 @@ def dispatch_7702_batch_job(
             user_signature=user_sig_bytes,
             authorization=auth_obj,
             gas_limit=int(gas_limit),
+            simulate=True,
         )
     finally:
         release_lock(sb, relayer_addr)

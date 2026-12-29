@@ -558,6 +558,9 @@
     "resetsIn": "{{hours}} saat sonra sıfırlanır",
     "tryAgainLater": "Daha sonra tekrar deneyin",
     "recipientReceives": "Alıcı alacak: {{amount}} USDC",
+    "networkFee": "Ağ ücreti: {{fee}} USDC",
+    "feeUnavailable": "Ağ ücreti yüklenemedi. Lütfen tekrar deneyin.",
+    "feeChanged": "Ağ ücreti değişti. Lütfen kontrol edip tekrar deneyin.",
     "withdraw": "Çek",
     "scanWalletAddress": "Cüzdan Adresini Tara",
     "positionQRCode": "QR kodunu çerçeveye yerleştirin",
@@ -1158,7 +1161,8 @@
     "arbiscanLinkCopied": "Arbiscan bağlantısı kopyalandı",
     "copyArbiscanLink": "Arbiscan bağlantısını kopyala",
     "viewOnArbiscan": "Arbiscan'da görüntüle",
-    "openArbiscanFailed": "Arbiscan'a açılırken hata oluştu"
+    "openArbiscanFailed": "Arbiscan'a açılırken hata oluştu",
+    "withdrawalFee": "Çekim ağ ücreti"
   },
   "notifications": {
     "title": "Bildirimler",
@@ -1295,7 +1299,7 @@
       },
       "withdrawToExternal": {
         "question": "USDC'lerimi dış cüzdanıma (MetaMask, Binance vb.) çekebilir miyim?",
-        "answer": "Evet. Profil → Ayarlar → 'USDC Çek' menüsünden dış adresinizi ve tutarı girerek çekim yapabilirsiniz. İşlem on-chain onayına bağlı olarak 2-4 dakika sürer."
+        "answer": "Evet. Profil → Ayarlar → 'USDC Çek' menüsünden dış adresinizi ve tutarı girerek çekim yapabilirsiniz. İşlem on-chain onayına bağlı olarak 2-4 dakika sürer. Tutardan küçük bir ağ ücreti düşülür ve onaylamadan önce gösterilir."
       },
       "whyMoveFunds": {
         "question": "Neden fonlarımı 'Cüzdan Bakiyesi' ve 'Ticaret Bakiyesi' arasında taşımalıyım?",
@@ -1556,7 +1560,7 @@
       "feeStructure": {
         "heading": "6. Ücret Yapısı",
         "body": "Uygulamayı kullanırken geçerli ücretleri ödemeyi kabul edersiniz. Kesin tutarlar her işlemi onaylamadan önce uygulamada gösterilir.",
-        "disclosure": "• Ücretler: HYPERTRADE, Uygulamada gösterilenlerin ötesinde ek ücret eklemez. İşlem, köprü, yatırma ve çekim maliyetleri ilgili protokol veya üçüncü taraf sağlayıcılar (ör. Hyperliquid, MoonPay) tarafından belirlenir. İsteğe bağlı Cash özellikleri fintech ortağının ücret tarifesine tabidir — özet için uygulama içi Bankacılık SSS'ye bakın.",
+        "disclosure": "• Ücretler: HYPERTRADE, Uygulamada gösterilenlerin ötesinde ek ücret eklemez. İşlem, köprü, yatırma ve çekim maliyetleri ilgili protokol veya üçüncü taraf sağlayıcılar (ör. Hyperliquid, MoonPay) tarafından belirlenir. İsteğe bağlı Cash özellikleri fintech ortağının ücret tarifesine tabidir — özet için uygulama içi Bankacılık SSS'ye bakın. HYPERTRADE, harici cüzdanlara yapılan çekimlerde küçük ve sabit bir ağ ücreti alır; ücret onaylamadan önce gösterilir.",
         "finalBody": "Sürekli pozisyonlardaki fonlama oranları HYPERTRADE değil, protokol tarafından belirlenir."
       },
       "tradingRisksLiquidation": {

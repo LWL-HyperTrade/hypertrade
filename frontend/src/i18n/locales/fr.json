@@ -558,6 +558,9 @@
     "resetsIn": "Réinitialisation dans {{hours}}h",
     "tryAgainLater": "Veuillez réessayer plus tard.",
     "recipientReceives": "Montant reçu : {{amount}} USDC",
+    "networkFee": "Frais de réseau : {{fee}} USDC",
+    "feeUnavailable": "Impossible de charger les frais de réseau. Veuillez réessayer.",
+    "feeChanged": "Les frais de réseau ont changé. Veuillez vérifier et réessayer.",
     "withdraw": "Retirer",
     "scanWalletAddress": "Scanner une adresse",
     "positionQRCode": "Positionnez le QR code dans le cadre",
@@ -1171,7 +1174,8 @@
     "arbiscanLinkCopied": "Lien Arbiscan copié",
     "copyArbiscanLink": "Copier le lien Arbiscan",
     "viewOnArbiscan": "Voir sur Arbiscan",
-    "openArbiscanFailed": "Erreur lors de l'ouverture de Arbiscan"
+    "openArbiscanFailed": "Erreur lors de l'ouverture de Arbiscan",
+    "withdrawalFee": "Frais de réseau du retrait"
   },
   "notifications": {
     "title": "Notifications",
@@ -1308,7 +1312,7 @@
       },
       "withdrawToExternal": {
         "question": "Puis-je retirer mes USDC vers un portefeuille externe (MetaMask, Binance) ?",
-        "answer": "Oui ! Allez dans Profil → « Paramètres » → « Retirer USDC ». Saisissez l'adresse de destination et le montant. Les retraits sont traités on-chain et prennent généralement entre 2 et 4 minutes."
+        "answer": "Oui ! Allez dans Profil → « Paramètres » → « Retirer USDC ». Saisissez l'adresse de destination et le montant. Les retraits sont traités on-chain et prennent généralement entre 2 et 4 minutes. De petits frais de réseau sont déduits du montant et affichés avant confirmation."
       },
       "whyMoveFunds": {
         "question": "Pourquoi dois-je déplacer mes fonds entre le solde portefeuille et le solde trading ?",
@@ -1569,7 +1573,7 @@
       "feeStructure": {
         "heading": "6. Structure des Frais",
         "body": "Vous acceptez de payer les frais applicables pour l'utilisation de l'App. Les montants exacts sont affichés dans l'application avant chaque confirmation de transaction.",
-        "disclosure": "• Frais : HYPERTRADE n'ajoute pas de frais au-delà de ce que l'App affiche. Les coûts de trading, de bridge, de dépôt et de retrait sont fixés par le protocole ou les prestataires tiers concernés (ex. Hyperliquid, MoonPay). Les fonctionnalités Cash optionnelles suivent la grille tarifaire du partenaire bancaire — voir la FAQ Banque dans l'app pour un résumé.",
+        "disclosure": "• Frais : HYPERTRADE n'ajoute pas de frais au-delà de ce que l'App affiche. Les coûts de trading, de bridge, de dépôt et de retrait sont fixés par le protocole ou les prestataires tiers concernés (ex. Hyperliquid, MoonPay). Les fonctionnalités Cash optionnelles suivent la grille tarifaire du partenaire bancaire — voir la FAQ Banque dans l'app pour un résumé. HYPERTRADE prélève de petits frais de réseau fixes sur les retraits vers des portefeuilles externes, affichés avant confirmation.",
         "finalBody": "Les taux de financement sur positions perpétuelles sont déterminés par le protocole, pas par HYPERTRADE."
       },
       "tradingRisksLiquidation": {

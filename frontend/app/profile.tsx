@@ -46,7 +46,7 @@ import {
 } from '../src/lib/hyperliquid';
 import { arbitrum } from 'viem/chains';
 import { createPublicClient, formatUnits, http, parseUnits } from 'viem';
-import { api, transferWithPermit } from '../src/lib/api';
+import { api, fetchWalletTransferFee, transferWithPermit } from '../src/lib/api';
 import { buildWalletTransferIntentTypedData } from '../src/lib/walletTransferIntent';
 import { savePendingTransaction } from '../src/lib/arbTransfers';
 import { useTranslation } from 'react-i18next';
@@ -790,6 +790,19 @@ export default function ProfileScreen() {
     fetchTransferLimit();
   }, [showWithdrawModal, connectedAddress, getAccessToken]);
 
+  // Network fee for external withdraws. Shown in the sheet, signed on submit.
+  const { data: withdrawFee, refetch: refetchWithdrawFee } = useQuery({
+    queryKey: ['wallet_transfer_fee'],
+    queryFn: fetchWalletTransferFee,
+    enabled: showWithdrawModal,
+    staleTime: 60_000,
+  });
+  const withdrawFeeUsdc =
+    withdrawFee === undefined ? null : Number(withdrawFee?.feeBaseUnits ?? '0') / 1e6;
+  // The daily cap only applies to free withdrawals; paying the fee lifts it.
+  const activeTransferLimit =
+    withdrawFeeUsdc !== null && withdrawFeeUsdc > 0 ? null : transferLimit;
+
   // Fresh HL snapshot when opening external withdraw (cache can be cold on Profile).
   useEffect(() => {
     if (!showWithdrawModal || !hlWithdrawTradeHintQueryEnabled) return;
@@ -816,10 +829,11 @@ export default function ProfileScreen() {
       amt >= MIN_EXTERNAL_WITHDRAW_USDC_PROFILE &&
       walletUsdcFloat !== null &&
       amt <= walletUsdcFloat &&
+      withdrawFeeUsdc !== null &&
       !isWithdrawing &&
-      !(transferLimit && transferLimit.remaining === 0)
+      !(activeTransferLimit && activeTransferLimit.remaining === 0)
     );
-  }, [withdrawAddress, withdrawAmount, walletUsdcFloat, isWithdrawing, transferLimit]);
+  }, [withdrawAddress, withdrawAmount, walletUsdcFloat, withdrawFeeUsdc, isWithdrawing, activeTransferLimit]);
 
   const handleExternalWithdrawMax = useCallback(() => {
     if (walletUsdcFloat !== null && walletUsdcFloat > 0) {
@@ -855,7 +869,7 @@ export default function ProfileScreen() {
       showToast(t('profile.noWalletConnected'));
       return;
     }
-    if (transferLimit && transferLimit.remaining === 0) {
+    if (activeTransferLimit && activeTransferLimit.remaining === 0) {
       showToast(t('profile.dailyLimitReached'));
       return;
     }
@@ -872,6 +886,11 @@ export default function ProfileScreen() {
       showToast(t('withdraw.exceedsBalance'));
       return;
     }
+    if (withdrawFeeUsdc === null) {
+      void refetchWithdrawFee();
+      showToast(t('withdraw.feeUnavailable'));
+      return;
+    }
 
     const confirmed = await requestWithdrawConfirm({
       amount: amt.toFixed(2),
@@ -885,6 +904,13 @@ export default function ProfileScreen() {
       const from = connectedAddress as Hex;
       const amountBaseUnits = parseUnits(withdrawAmount.trim(), usdcDecimals);
       const deadline = Math.floor(Date.now() / 1000) + 60 * 20;
+      // Sign exactly the fee that was on screen. If it changed meanwhile the
+      // server refuses, and the next attempt shows the new one.
+      const feeBaseUnits = withdrawFee ? withdrawFee.feeBaseUnits : undefined;
+      const payoutUsdc = formatUnits(
+        amountBaseUnits - BigInt(feeBaseUnits ?? '0'),
+        usdcDecimals,
+      );
 
       const relayerRes = await api.get('/wallet/relayer-address', {
         params: { user: from },
@@ -914,6 +940,7 @@ export default function ProfileScreen() {
         amount: amountBaseUnitsStr,
         deadline,
         relayer: checksummedRelayer,
+        fee: feeBaseUnits,
       });
       const intentSignature = (await provider.request({
         method: 'eth_signTypedData_v4',
@@ -971,6 +998,7 @@ export default function ProfileScreen() {
           signature,
           intent_signature: intentSignature,
           signed_nonce: Number(nonce),
+          fee: feeBaseUnits,
         },
         accessToken,
       );
@@ -984,7 +1012,7 @@ export default function ProfileScreen() {
       savePendingTransaction({
         hash: txHash,
         type: 'transfer_out',
-        amount: withdrawAmount,
+        amount: payoutUsdc, // what arrives; the fee is its own history row
         timestamp: Date.now(),
         from: from,
         to: checksummedDestination,
@@ -1015,6 +1043,9 @@ export default function ProfileScreen() {
         msg = t('profile.transactionTimingIssue');
       } else if (rawMsg.includes('nonce too low') || rawMsg.includes('nonce conflict')) {
         msg = t('profile.transactionBusy');
+      } else if (rawMsg.includes('network fee has changed')) {
+        msg = t('withdraw.feeChanged');
+        void refetchWithdrawFee();
       }
       showErrorToast(msg, t('profile.transferFailed'));
     } finally {
@@ -1024,9 +1055,13 @@ export default function ProfileScreen() {
     connectedWallet,
     connectedAddress,
     transferLimit,
+    activeTransferLimit,
     withdrawAddress,
     withdrawAmount,
     walletUsdcFloat,
+    withdrawFee,
+    withdrawFeeUsdc,
+    refetchWithdrawFee,
     requestWithdrawConfirm,
     usdcDecimals,
     publicClient,
@@ -1827,8 +1862,9 @@ export default function ProfileScreen() {
         onWithdrawAmountChange={setWithdrawAmount}
         walletUsdcFloat={walletUsdcFloat}
         walletLoading={walletLoading}
+        feeUsdc={withdrawFeeUsdc}
         showTradeToWalletHint={showWithdrawTradeToWalletHint}
-        transferLimit={transferLimit}
+        transferLimit={activeTransferLimit}
         canSubmit={canSubmitExternalWithdraw}
         onSubmit={handleExternalWithdrawSubmit}
         onScanPress={handleOpenExternalWithdrawScanner}

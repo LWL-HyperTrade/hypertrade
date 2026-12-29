@@ -269,6 +269,10 @@ def _sort_statement_currency_codes(codes: List[str]) -> List[str]:
 
 
 def validate_statement_range(from_ts: int, to_ts: int) -> None:
+    # The app sends end-of-month, so the near future is normal.
+    latest = int(datetime.now(timezone.utc).timestamp()) + MAX_STATEMENT_RANGE_SECONDS
+    if from_ts < 0 or to_ts > latest:
+        raise ValueError("Statement dates are out of range")
     if to_ts < from_ts:
         raise ValueError("to_timestamp must be >= from_timestamp")
     if to_ts - from_ts > MAX_STATEMENT_RANGE_SECONDS:
@@ -433,6 +437,8 @@ def render_statement_pdf(
     user_email: Optional[str] = None,
     generated_at: Optional[datetime] = None,
 ) -> bytes:
+    from xml.sax.saxutils import escape
+
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -511,9 +517,11 @@ def render_statement_pdf(
     story.append(Paragraph("Account Statement", title_style))
     story.append(Paragraph(f"Period: {period_from} — {period_to}", muted))
     story.append(Paragraph(f"Account ID: {format_account_id(ur_id)}", muted))
+    # Paragraph() parses its text as markup (<img>, <font>, ...). Anything that
+    # is not a literal of ours must be escaped or it can load files and URLs.
     if user_email:
-        story.append(Paragraph(f"Account: {user_email}", muted))
-    story.append(Paragraph(f"Currencies: {currency_label}", muted))
+        story.append(Paragraph(f"Account: {escape(str(user_email)[:254])}", muted))
+    story.append(Paragraph(f"Currencies: {escape(currency_label)}", muted))
     story.append(Paragraph(f"Filter: {dir_label}", muted))
     story.append(Paragraph(f"Type: {scope_label}", muted))
     story.append(Spacer(1, 10))

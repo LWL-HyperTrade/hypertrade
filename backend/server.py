@@ -60,9 +60,11 @@ from rewards import (
 )
 
 import ur_api
+import ur_call_guard
 import ur_chain
 import ur_db
 import ur_relayer
+import geo_block
 import privy_import
 import ur_statement
 import ur_onramp_permit
@@ -518,6 +520,42 @@ ARBITRUM_CHAIN_ID = 42161  # Required chain ID for all operations
 WALLET_TRANSFER_INTENT_DOMAIN_NAME = "HyperTrade Wallet Transfer"
 WALLET_TRANSFER_INTENT_DOMAIN_VERSION = "1"
 WALLET_TRANSFER_INTENT_VERIFYING_CONTRACT = "0x0000000000000000000000000000000000000000"
+# v2 adds a signed `fee` field, so the user always sees and signs what is kept.
+WALLET_TRANSFER_INTENT_DOMAIN_VERSION_FEE = "2"
+
+
+def _load_wallet_transfer_fee() -> int:
+    """Flat network fee (USDC base units) on withdrawals to external wallets.
+
+    We pay the Arbitrum gas, so a free send could be bounced between wallets
+    forever at our expense, and no per-IP or per-wallet limit stops that. The
+    fee makes the sender cover it. 0 disables it.
+    """
+    from decimal import Decimal, InvalidOperation
+
+    raw = (os.getenv("WALLET_TRANSFER_FEE_USDC", "") or "").strip() or "0.10"
+    try:
+        fee = Decimal(raw)
+    except InvalidOperation:
+        fee = Decimal("NaN")
+    if not fee.is_finite() or fee < 0 or fee > 1:
+        logging.getLogger(__name__).warning(
+            "WALLET_TRANSFER_FEE_USDC=%r is not between 0 and 1 - using 0.10", raw
+        )
+        fee = Decimal("0.10")
+    return int(fee * 1_000_000)
+
+
+WALLET_TRANSFER_FEE_BASE_UNITS = _load_wallet_transfer_fee()
+WALLET_TRANSFER_FEE_TREASURY = (
+    os.getenv("WALLET_TRANSFER_FEE_TREASURY", BUILDER_ADDRESS).strip() or BUILDER_ADDRESS
+)
+# App versions released before the fee neither show nor sign it, so we must not
+# charge them. They keep working for free until this is set to 0, which asks
+# their users to update. Leaving it on also leaves the free path open.
+WALLET_TRANSFER_ALLOW_LEGACY = (
+    os.getenv("WALLET_TRANSFER_ALLOW_LEGACY", "1") or "1"
+).strip().lower() not in {"0", "false", "no", "off"}
 
 # ---------------------------------------------------------------------------
 # Arbitrum RPC configuration — primary + optional fallbacks.
@@ -657,8 +695,8 @@ import time
 # Unique identifier for this server replica (used for distributed locks)
 _REPLICA_ID = uuid.uuid4().hex
 
-# Rate limiting for wallet transfers (anti-griefing)
-TRANSFER_RATE_LIMIT_MAX = 10  # Max transfers per window
+# Rate limiting for wallet transfers that pay no fee. Paid ones are unlimited.
+TRANSFER_RATE_LIMIT_MAX = 10  # Max free transfers per window
 TRANSFER_RATE_LIMIT_WINDOW_SECONDS = 86400  # 24 hours
 TRANSFER_MIN_AMOUNT_USDC = 5  # Minimum transfer amount (matches deposit minimum)
 
@@ -1504,6 +1542,9 @@ class WalletTransferRequest(BaseModel):
     signature: str  # 65-byte hex signature (0x...) - USDC permit signature
     intent_signature: str  # EIP-712 TransferIntent — binds destination + amount
     signed_nonce: Optional[int] = None  # nonce used when signing (for validation)
+    # Base units taken out of `usd`; the destination receives usd - fee. Signed
+    # in the v2 intent. Absent = app version from before the fee existed.
+    fee: Optional[str] = None
 
     @field_validator("user")
     @classmethod
@@ -1741,8 +1782,12 @@ def _verify_transfer_intent_offchain(
     relayer: str,
     signature: str,
     chain_id: int = ARBITRUM_CHAIN_ID,
+    fee: Optional[int] = None,
 ) -> str:
     """Verify EIP-712 TransferIntent signed via eth_signTypedData_v4.
+
+    With `fee` set this checks the v2 schema, where `amount` is the total that
+    leaves the wallet and `fee` is the part of it that we keep.
 
     Binds destination (and amount/deadline/relayer) so the relayer cannot
     be tricked into transferFrom() to an address the user did not sign for.
@@ -1767,9 +1812,15 @@ def _verify_transfer_intent_offchain(
         "deadline": int(deadline),
         "relayer": relayer_cs,
     }
+    if fee is not None:
+        message_data["fee"] = int(fee)
     domain_data = {
         "name": WALLET_TRANSFER_INTENT_DOMAIN_NAME,
-        "version": WALLET_TRANSFER_INTENT_DOMAIN_VERSION,
+        "version": (
+            WALLET_TRANSFER_INTENT_DOMAIN_VERSION
+            if fee is None
+            else WALLET_TRANSFER_INTENT_DOMAIN_VERSION_FEE
+        ),
         "chainId": int(chain_id),
         "verifyingContract": verifying,
     }
@@ -1782,6 +1833,8 @@ def _verify_transfer_intent_offchain(
             {"name": "relayer", "type": "address"},
         ],
     }
+    if fee is not None:
+        message_types["TransferIntent"].append({"name": "fee", "type": "uint256"})
 
     try:
         try:
@@ -1853,12 +1906,106 @@ def _check_replay_protection(signature: str) -> None:
         raise ValueError("Service temporarily unavailable — please retry in a moment")
 
 
+_USDC_PRECHECK_ABI = [
+    {
+        "name": "balanceOf",
+        "type": "function",
+        "stateMutability": "view",
+        "inputs": [{"name": "owner", "type": "address"}],
+        "outputs": [{"name": "", "type": "uint256"}],
+    },
+    {
+        "name": "transfer",
+        "type": "function",
+        "stateMutability": "nonpayable",
+        "inputs": [
+            {"name": "to", "type": "address"},
+            {"name": "value", "type": "uint256"},
+        ],
+        "outputs": [{"name": "", "type": "bool"}],
+    },
+    {
+        "name": "permit",
+        "type": "function",
+        "stateMutability": "nonpayable",
+        "inputs": [
+            {"name": "owner", "type": "address"},
+            {"name": "spender", "type": "address"},
+            {"name": "value", "type": "uint256"},
+            {"name": "deadline", "type": "uint256"},
+            {"name": "v", "type": "uint8"},
+            {"name": "r", "type": "bytes32"},
+            {"name": "s", "type": "bytes32"},
+        ],
+        "outputs": [],
+    },
+]
+
+
+def _simulate_usdc_transfer(w3: Web3, *, owner: str, to: str, amount: int) -> None:
+    """eth_call a plain transfer. Free; catches an empty or blocked wallet."""
+    owner_cs = Web3.to_checksum_address(owner)
+    usdc = w3.eth.contract(
+        address=Web3.to_checksum_address(ARBITRUM_USDC_ADDRESS), abi=_USDC_PRECHECK_ABI
+    )
+    if int(usdc.functions.balanceOf(owner_cs).call()) < amount:
+        raise ValueError("Insufficient USDC balance")
+    try:
+        usdc.functions.transfer(Web3.to_checksum_address(to), amount).call({"from": owner_cs})
+    except ContractLogicError as exc:
+        raise ValueError("USDC cannot be sent to this address") from exc
+
+
+def _precheck_bridge2_deposit(
+    w3: Web3,
+    *,
+    relayer: str,
+    user: str,
+    usd_int: int,
+    deadline: int,
+    signature: str,
+    attempts: int = 3,
+) -> None:
+    """Prove a Bridge2 deposit will really move USDC before paying gas for it.
+
+    Hyperliquid's bridge wraps permit() and transferFrom() in try/catch: a
+    forged signature or an empty wallet still produces a SUCCESSFUL transaction
+    that only logs FailedPermitDeposit. Without this check anyone could make
+    the relayer burn gas with junk signatures, at no cost and without limit.
+
+    Everything here is eth_call. Retries cover an RPC node that has not yet
+    seen a transaction the user just made (e.g. the BuilderPad activation fee).
+    """
+    if deadline <= int(time.time()):
+        raise ValueError("Deposit signature expired. Please try again.")
+    r_bytes, s_bytes, v = _split_signature_bytes32(signature)
+    user_cs = Web3.to_checksum_address(user)
+    bridge = Web3.to_checksum_address(BRIDGE2_ADDRESS)
+    usdc = w3.eth.contract(
+        address=Web3.to_checksum_address(ARBITRUM_USDC_ADDRESS), abi=_USDC_PRECHECK_ABI
+    )
+    last_error: Optional[ValueError] = None
+    for attempt in range(max(1, attempts)):
+        if attempt:
+            time.sleep(1)
+        try:
+            usdc.functions.permit(
+                user_cs, bridge, usd_int, deadline, v, r_bytes, s_bytes
+            ).call({"from": Web3.to_checksum_address(relayer)})
+            _simulate_usdc_transfer(w3, owner=user_cs, to=bridge, amount=usd_int)
+            return
+        except ContractLogicError:
+            last_error = ValueError(
+                "Deposit signature is not valid. Please refresh and try again."
+            )
+        except ValueError as exc:
+            last_error = exc
+    raise last_error or ValueError("Deposit could not be verified")
+
+
 def _bridge2_batched_deposit_with_permit_sync(req: Bridge2PermitDepositRequest) -> str:
     if not _RELAYER_PRIVATE_KEYS:
         raise RuntimeError("BRIDGE2_RELAYER_PRIVATE_KEY not configured")
-
-    # Replay protection
-    _check_replay_protection(req.signature)
 
     usd_int = int(req.usd)
     if usd_int <= 0:
@@ -1873,9 +2020,7 @@ def _bridge2_batched_deposit_with_permit_sync(req: Bridge2PermitDepositRequest) 
     w3 = _make_web3()
 
     # Deterministic relayer assignment. The frontend MUST have signed the
-    # permit with this exact relayer as `spender`; otherwise the on-chain
-    # permit() call reverts (funds stay safe, only gas is at risk — and
-    # estimate_gas below will catch the mismatch before we broadcast).
+    # permit with the bridge as `spender`; _precheck_bridge2_deposit proves it.
     relayer, relayer_pk = select_relayer_for_user(req.user)
     relayer_acct = w3.eth.account.from_key(relayer_pk)
 
@@ -1910,7 +2055,6 @@ def _bridge2_batched_deposit_with_permit_sync(req: Bridge2PermitDepositRequest) 
         }
     ]
 
-    # Verify nonce before submitting (nonce is checked on-chain, but we verify off-chain to save gas)
     usdc_abi_for_nonce = [
         {
             "constant": True,
@@ -1933,9 +2077,7 @@ def _bridge2_batched_deposit_with_permit_sync(req: Bridge2PermitDepositRequest) 
     usdc_contract_for_nonce = w3.eth.contract(
         address=Web3.to_checksum_address(ARBITRUM_USDC_ADDRESS), abi=usdc_abi_for_nonce
     )
-    # Note: We can't verify the exact nonce used in the permit without decoding the signature,
-    # but the on-chain permit() will revert if nonce is wrong. This check is mainly for logging.
-    # The frontend should fetch and use the correct nonce, which it does.
+    # Logging only. The permit itself is validated by _precheck_bridge2_deposit.
     user_nonce = usdc_contract_for_nonce.functions.nonces(Web3.to_checksum_address(req.user)).call()
     logger.info(f"Bridge2 deposit: user {req.user} nonce: {user_nonce}")
     
@@ -1945,7 +2087,20 @@ def _bridge2_batched_deposit_with_permit_sync(req: Bridge2PermitDepositRequest) 
     ).call()
     if current_allowance >= usd_int:
         logger.info(f"Bridge2 deposit: user {req.user} already has sufficient allowance: {current_allowance} >= {usd_int}")
-    # Note: We still proceed with permit() call - if deadline expired or nonce wrong, it will revert on-chain
+
+    # Must run before we spend anything: the bridge does NOT revert on a bad
+    # permit, so estimate_gas below cannot catch one.
+    _precheck_bridge2_deposit(
+        w3,
+        relayer=relayer,
+        user=req.user,
+        usd_int=usd_int,
+        deadline=int(req.deadline),
+        signature=req.signature,
+    )
+    # Replay protection (after the checks, so a retryable failure does not burn
+    # the user's signature).
+    _check_replay_protection(req.signature)
 
     contract = w3.eth.contract(address=Web3.to_checksum_address(BRIDGE2_ADDRESS), abi=bridge2_abi)
     r, s, v = _split_signature(req.signature)
@@ -1989,9 +2144,8 @@ def _bridge2_batched_deposit_with_permit_sync(req: Bridge2PermitDepositRequest) 
             }
         )
 
-        # Estimate gas; a failure here almost always means the permit would
-        # revert on-chain (wrong spender, bad sig, expired deadline, etc.).
-        # Reject fast rather than burn relayer gas on a guaranteed revert.
+        # Estimate gas. This only catches bridge-level reverts (e.g. paused);
+        # bad permits were already rejected by _precheck_bridge2_deposit.
         try:
             estimated = w3.eth.estimate_gas(tx)
             tx["gas"] = int(estimated * 1.3)
@@ -2078,13 +2232,70 @@ def _record_transfer(user_address: str, tx_hash: str, amount_usdc: float, destin
         # Non-fatal - transfer already succeeded
 
 
+def _collect_wallet_transfer_fee(
+    w3: Web3,
+    *,
+    usdc_contract: Any,
+    relayer_acct: Any,
+    user: str,
+    fee_int: int,
+    nonce: int,
+    tx_fee_params: Dict[str, int],
+) -> None:
+    """Move the signed fee to our treasury, right after the user's payout.
+
+    Uses the next nonce under the same relayer lock. Never raises: the payout
+    is already on its way, and an exception here would make the caller retry
+    it. A missed fee is only a few cents.
+    """
+    try:
+        fee_tx = usdc_contract.functions.transferFrom(
+            Web3.to_checksum_address(user),
+            Web3.to_checksum_address(WALLET_TRANSFER_FEE_TREASURY),
+            int(fee_int),
+        ).build_transaction(
+            {
+                "from": relayer_acct.address,
+                "nonce": int(nonce),
+                "chainId": w3.eth.chain_id,
+                **tx_fee_params,
+            }
+        )
+        fee_tx["gas"] = int(w3.eth.estimate_gas(fee_tx) * 1.3)
+        signed = relayer_acct.sign_transaction(fee_tx)
+        raw = getattr(signed, "raw_transaction", None) or getattr(signed, "rawTransaction", None)
+        fee_hash = w3.eth.send_raw_transaction(raw)
+        logger.info("Wallet transfer: fee tx sent, hash=%s", fee_hash.hex())
+    except Exception as exc:  # noqa: BLE001
+        logger.error("Wallet transfer: fee collection failed for %s: %s", user, exc)
+
+
+def _resolve_wallet_transfer_fee(claimed: Optional[str]) -> int:
+    """Fee to take from this withdrawal, in base units.
+
+    Never charges anything the user did not sign.
+    """
+    current = WALLET_TRANSFER_FEE_BASE_UNITS
+    if claimed is None:
+        if current > 0 and not WALLET_TRANSFER_ALLOW_LEGACY:
+            raise ValueError("Please update the app to the latest version to withdraw.")
+        return 0
+    text = str(claimed).strip()
+    if not (text.isascii() and text.isdigit()) or int(text) != current:
+        raise ValueError("The network fee has changed. Please review and try again.")
+    return current
+
+
 def _wallet_transfer_with_permit_sync(
     req: WalletTransferRequest,
     *,
     skip_intent: bool = False,
     skip_rate_limit: bool = False,
 ) -> str:
-    """Gasless USDC transfer from wallet to external address using permit + relayer.
+    """USDC transfer from wallet to external address using permit + relayer.
+
+    We pay the ETH gas; the user pays the flat USDC fee they signed, which is
+    taken out of `usd`. The destination receives usd - fee.
 
     skip_intent is only for BuilderPad activation: destination is pinned to
     BUILDERPAD_ACTIVATION_TREASURY by the caller, so the extra TransferIntent
@@ -2094,18 +2305,22 @@ def _wallet_transfer_with_permit_sync(
     if not _RELAYER_PRIVATE_KEYS:
         raise RuntimeError("BRIDGE2_RELAYER_PRIVATE_KEY not configured")
 
-    # Rate limiting (anti-griefing) - check BEFORE doing any work
-    if not skip_rate_limit:
-        _check_transfer_rate_limit(req.user)
-
-    # Replay protection (permit + intent are independent replay surfaces)
-    _check_replay_protection(req.signature)
-    if not skip_intent:
-        _check_replay_protection(req.intent_signature)
-
     usd_int = int(req.usd)
     if usd_int <= 0:
         raise ValueError("usd must be > 0")
+
+    # Activation (skip_intent) already pays us, so it carries no extra fee.
+    fee_int = 0 if skip_intent else _resolve_wallet_transfer_fee(req.fee)
+    # Paid withdrawals are unlimited: the sender covers the gas. The daily cap
+    # only protects us from free ones (old app versions, or a fee set to 0).
+    if fee_int == 0 and not skip_rate_limit:
+        _check_transfer_rate_limit(req.user)
+
+    payout_int = usd_int - fee_int
+    if payout_int <= 0:
+        raise ValueError("Amount is too small to cover the network fee")
+    if not skip_intent and req.destination.lower() == req.user.lower():
+        raise ValueError("Destination must be a different wallet")
     
     if not skip_intent:
         min_amount_base = TRANSFER_MIN_AMOUNT_USDC * 1_000_000  # 5 USDC in base units
@@ -2136,7 +2351,18 @@ def _wallet_transfer_with_permit_sync(
             deadline=int(req.deadline),
             relayer=relayer,
             signature=req.intent_signature,
+            fee=fee_int if req.fee is not None else None,
         )
+
+    # Dry-run the payout before the permit costs us gas: a blocked destination
+    # would otherwise only fail after the permit has been broadcast.
+    _simulate_usdc_transfer(w3, owner=req.user, to=req.destination, amount=usd_int)
+
+    # Replay protection (permit + intent are independent replay surfaces).
+    # After the checks above so a retryable failure keeps the signatures usable.
+    _check_replay_protection(req.signature)
+    if not skip_intent:
+        _check_replay_protection(req.intent_signature)
 
     # Check user has enough balance
     usdc_abi = [
@@ -2368,11 +2594,20 @@ def _wallet_transfer_with_permit_sync(
                     if not _acquire_relayer_lock_for(relayer):
                         raise RuntimeError("Server busy — please try again in a moment.")
                     try:
+                        # The permit took a second or two to confirm. If part of
+                        # the balance left meanwhile the fee could not be paid.
+                        if fee_int > 0 and usdc_contract.functions.balanceOf(
+                            Web3.to_checksum_address(req.user)
+                        ).call() < usd_int:
+                            raise ValueError(
+                                "Your USDC balance changed before this could be sent. "
+                                "Please try again."
+                            )
                         transfer_nonce = w3.eth.get_transaction_count(relayer, "pending")
                         transfer_tx = usdc_contract.functions.transferFrom(
                             Web3.to_checksum_address(req.user),
                             Web3.to_checksum_address(req.destination),
-                            usd_int,
+                            payout_int,
                         ).build_transaction(
                             {
                                 "from": relayer,
@@ -2403,6 +2638,16 @@ def _wallet_transfer_with_permit_sync(
                             if _is_nonce_too_low(e):
                                 raise _NonceTooLowError() from e
                             raise
+                        if fee_int > 0:
+                            _collect_wallet_transfer_fee(
+                                w3,
+                                usdc_contract=usdc_contract,
+                                relayer_acct=relayer_acct,
+                                user=req.user,
+                                fee_int=fee_int,
+                                nonce=transfer_nonce + 1,
+                                tx_fee_params=tx_fee_params,
+                            )
                     finally:
                         _release_relayer_lock_for(relayer)
                     break
@@ -2435,7 +2680,7 @@ def _wallet_transfer_with_permit_sync(
                 tx_hash_hex = f"0x{tx_hash_hex}"
 
             _record_transfer(req.user, tx_hash_hex, usd_int / 1_000_000, req.destination)
-            logger.info(f"Wallet transfer successful: {req.user} -> {req.destination}, amount={usd_int}, tx={tx_hash_hex}")
+            logger.info(f"Wallet transfer successful: {req.user} -> {req.destination}, amount={payout_int}, fee={fee_int}, tx={tx_hash_hex}")
 
             return tx_hash_hex
         except _NonceTooLowError:
@@ -2450,7 +2695,7 @@ def _wallet_transfer_with_permit_sync(
 async def startup():
     global http_client
     # Higher pool limits so many users can fan out to external APIs
-    # (Hyperliquid, Finnhub, CoinGecko, Gemini, ipapi.co) without connection
+    # (Hyperliquid, Finnhub, CoinGecko, Gemini) without connection
     # starvation. Defaults are only (100, 20) which becomes a silent
     # bottleneck under burst traffic.
     http_client = httpx.AsyncClient(
@@ -2738,7 +2983,11 @@ async def root():
 
 @api_router.get("/health")
 async def health():
-    return {"status": "healthy", "service": "hypertrade-api"}
+    return {
+        "status": "healthy",
+        "service": "hypertrade-api",
+        "geo_block": "bypassed" if _APPLE_REVIEW_BYPASS else "on" if geo_block.is_active() else "off",
+    }
 
 
 def _parse_semver(v: Optional[str]) -> tuple:
@@ -5767,16 +6016,34 @@ async def get_relayer_address(user: Optional[str] = None):
     )
 
 
+@api_router.get("/wallet/transfer-fee")
+async def get_wallet_transfer_fee():
+    """Network fee for withdrawing USDC to an external wallet.
+
+    Clients show this before the user confirms and sign it into the intent.
+    """
+    from decimal import Decimal
+
+    fee = Decimal(WALLET_TRANSFER_FEE_BASE_UNITS) / Decimal(1_000_000)
+    return {
+        "feeBaseUnits": str(WALLET_TRANSFER_FEE_BASE_UNITS),
+        "feeUsdc": f"{fee:.2f}" if fee == round(fee, 2) else f"{fee.normalize():f}",
+        "minUsdc": TRANSFER_MIN_AMOUNT_USDC,
+        "treasury": Web3.to_checksum_address(WALLET_TRANSFER_FEE_TREASURY),
+    }
+
+
 @api_router.post("/wallet/transfer-with-permit")
 async def wallet_transfer_with_permit(
     req: WalletTransferRequest,
     auth_user: PrivyAuthUser = Depends(verify_privy_token),
 ):
     """
-    Gasless USDC transfer from wallet to external address using permit signature.
+    USDC transfer from wallet to external address using permit signature.
 
-    The user signs an EIP-2612 Permit off-chain approving the relayer;
-    the backend relayer executes permit + transferFrom and pays Arbitrum gas.
+    The user signs an EIP-2612 Permit off-chain approving the relayer; the
+    backend relayer executes permit + transferFrom and pays the Arbitrum gas.
+    The user needs no ETH and pays the flat fee from /wallet/transfer-fee.
     
     Requires authentication via Privy access token.
     """
@@ -5803,8 +6070,11 @@ async def get_transfer_limit_status(
     wallet_address: str = None,
 ):
     """
-    Get the user's current transfer rate limit status.
+    Get the user's current rate limit status for withdrawals WITHOUT a fee.
     Returns remaining transfers and reset time.
+
+    Only old app versions (and backends with the fee set to 0) are limited;
+    clients that sign the network fee should ignore this.
     """
     if not wallet_address:
         raise HTTPException(status_code=400, detail="wallet_address query param required")
@@ -10636,35 +10906,11 @@ async def shutdown_event():
     stop_demo_cleanup_worker()
 # Include the router in the main app
 # ---------------------------------------------------------------------------
-# Geo-fence: block users from restricted regions (US)
-# API lookup (ipapi.co HTTPS) with 24 h per-IP cache.
+# Geo-fence: block users from restricted regions. Rules and data: geo_block.py.
 # Enforced via both a /geo-check endpoint (frontend screen) AND
 # middleware (prevents direct API bypass).
 # ---------------------------------------------------------------------------
-import ipaddress as _ipaddress
-
 _APPLE_REVIEW_BYPASS = os.getenv("APPLE_REVIEW_BYPASS", "").lower() == "true"
-
-_geo_cache: Dict[str, Tuple[str, float]] = {}  # ip -> (country_code, epoch)
-_GEO_CACHE_TTL = 86_400 
-_GEO_BLOCKED_COUNTRIES = {
-    "US",  # United States
-    "UK",  # United Kingdom
-    "KP",  # North Korea
-    "IR",  # Iran
-    "CU",  # Cuba
-    "RU",  # Russia (includes Crimea, Donetsk, Luhansk in most geo-IP databases)
-}
-# Paths that must remain accessible regardless of geo (health, geo-check itself)
-_GEO_EXEMPT_PATHS = {"/api/geo-check", "/api/health", "/health", "/", "/docs", "/openapi.json"}
-
-
-def _is_private_ip(ip: str) -> bool:
-    """Return True for loopback / private / link-local addresses."""
-    try:
-        return _ipaddress.ip_address(ip).is_private
-    except (ValueError, TypeError):
-        return False
 
 
 def _get_client_ip(request: Request) -> str:
@@ -10676,36 +10922,6 @@ def _get_client_ip(request: Request) -> str:
     if real_ip:
         return real_ip.strip()
     return request.client.host if request.client else "0.0.0.0"
-
-
-async def _lookup_country(ip: str) -> Optional[str]:
-    """Return ISO 3166-1 alpha-2 country code for *ip*, or None on failure."""
-    import time as _time
-
-    # Never look up private/local IPs
-    if _is_private_ip(ip):
-        return None
-
-    cached = _geo_cache.get(ip)
-    if cached:
-        code, ts = cached
-        if (_time.time() - ts) < _GEO_CACHE_TTL:
-            return code
-
-    try:
-        resp = await http_client.get(
-            f"https://ipapi.co/{ip}/json/",
-            timeout=3.0,
-        )
-        data = resp.json()
-        if not data.get("error"):
-            code = data.get("country_code", "")
-            _geo_cache[ip] = (code, _time.time())
-            return code
-    except Exception as exc:
-        logger.warning(f"Geo lookup failed for {ip}: {exc}")
-
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -10810,13 +11026,19 @@ async def refresh_forex_rates(request: Request):
 
 @api_router.get("/geo-check")
 async def geo_check(request: Request):
-    """Return whether the caller's region is allowed."""
+    """Return whether the caller's region is allowed.
+
+    ``withdrawals`` tells a blocked client whether to offer the withdrawal screen.
+    """
     if _APPLE_REVIEW_BYPASS:
-        return {"allowed": True, "country": None}
-    ip = _get_client_ip(request)
-    country = await _lookup_country(ip)
-    blocked = country in _GEO_BLOCKED_COUNTRIES if country else False
-    return {"allowed": not blocked, "country": country}
+        return {"allowed": True, "country": None, "withdrawals": True}
+    country = geo_block.country_of(_get_client_ip(request))
+    crawler = geo_block.is_crawler(request.method, request.headers.get("user-agent"))
+    return {
+        "allowed": crawler or not geo_block.is_blocked(country),
+        "country": country,
+        "withdrawals": geo_block.can_withdraw(country),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -13368,7 +13590,19 @@ class _UrStatementRequest(BaseModel):
     currencies: Optional[List[str]] = None
     direction: Literal["ALL", "IN", "OUT"] = "ALL"
     scope: Literal["ALL", "CASH", "CARD"] = "ALL"
+    # Accepted for old clients but ignored: the statement prints the email
+    # Privy verified, never one the caller typed.
     user_email: Optional[str] = None
+
+    @field_validator("currencies")
+    @classmethod
+    def _known_currencies(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if not v:
+            return None
+        codes = {ur_statement.normalize_currency(c) for c in v}
+        if len(v) > 20 or not codes <= ur_statement.STATEMENT_FIAT_CURRENCIES:
+            raise ValueError("Unsupported currency")
+        return sorted(codes)
 
 
 def _pipeline_ur_transactions_for_statement(
@@ -13475,6 +13709,9 @@ async def ur_statement_export(
         req=req,
     )
     generated_at = datetime.fromisoformat(payload["generated_at"])
+    verified_email = await asyncio.to_thread(
+        privy_import.fetch_privy_user_email, auth_user.user_id
+    )
     try:
         pdf_bytes = await asyncio.to_thread(
             ur_statement.render_statement_pdf,
@@ -13486,7 +13723,7 @@ async def ur_statement_export(
             currencies=req.currencies,
             direction=req.direction,
             scope=req.scope,
-            user_email=req.user_email,
+            user_email=verified_email,
             generated_at=generated_at,
         )
     except Exception as exc:
@@ -14347,6 +14584,99 @@ def _effective_deposit_target_amount(
         return quote_target_amount
 
 
+def _iso_currency(code: Optional[str]) -> str:
+    """'USD24' / 'usd' -> 'USD'."""
+    text = (code or "").strip().upper()
+    return text[:-2] if text.endswith("24") else text
+
+
+def _plausible_usd_credit(amount_raw: int, claimed: Optional[str]) -> Optional[str]:
+    """Accept the client's USD credit only if it is just below the USDC sent.
+
+    UR keeps a small settlement fee, so the real credit is slightly under 1:1.
+    Anything else is invented; None makes the caller fall back to 1:1.
+    """
+    from decimal import Decimal as _D, InvalidOperation as _IO
+
+    sent = _D(int(amount_raw)) / _D(10**6)
+    try:
+        value = _D(str(claimed))
+    except (_IO, ValueError):
+        return None
+    if not value.is_finite() or not (sent * _D("0.95") <= value <= sent):
+        return None
+    return f"{value:.2f}"
+
+
+# How far the bridge fee may drift between the quote the client signed and
+# execution. Whatever is unspent is refunded to the user, not to us.
+_UR_LZ_FEE_DRIFT_BPS = 2_000
+
+
+def _guard_ur_deposit_request(
+    req: "_Ur7702DepositExecuteRequest",
+) -> ur_call_guard.GuardedBatch:
+    """Prove an Add Money request is the app's own batch. HTTPException if not."""
+    chain = int(req.source_chain_id)
+    if chain != ur_chain.canonical_arbitrum_chain():
+        raise HTTPException(status_code=400, detail="Unsupported source chain")
+    if (req.source_token or "").strip().upper() != "USDC":
+        raise HTTPException(status_code=400, detail="Only USDC deposits are supported")
+    try:
+        amount_raw = ur_call_guard.parse_base_units(req.source_amount, field="source_amount")
+        if amount_raw < 5 * 10**6:
+            raise HTTPException(status_code=400, detail="Minimum deposit is 5 USDC")
+        gateway = ur_chain.get_deposit_gateway(chain)
+        usdc = ur_chain.read_deposit_usdc(chain)
+        output_token = ur_chain.resolve_deposit_output_token(chain, req.target_currency)
+    except ur_call_guard.URCallRejected as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid deposit: {exc}")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    live_fee = _compute_real_lz_fee(
+        source_chain_id=chain,
+        target_currency=req.target_currency,
+        source_token_address=usdc,
+        raw_amount=amount_raw,
+        recipient=gateway,
+    )
+    if live_fee is None:
+        # Without a live quote we cannot tell a fee from a drain.
+        raise HTTPException(
+            status_code=503,
+            detail="Bridge fee is unavailable right now. Please try again shortly.",
+        )
+    try:
+        batch = ur_call_guard.guard_deposit_batch(
+            [c.model_dump() for c in req.calls],
+            usdc=usdc,
+            gateway=gateway,
+            output_token=output_token,
+            amount_raw=amount_raw,
+            max_native_wei=live_fee + live_fee * _UR_LZ_FEE_DRIFT_BPS // 10_000,
+        )
+    except ur_call_guard.URCallRejected as exc:
+        logger.warning("Rejected UR deposit batch for %s: %s", req.user_address, exc)
+        raise HTTPException(status_code=400, detail=f"Invalid deposit: {exc}")
+    _assert_ur_balance(chain, usdc, req.user_address, amount_raw)
+    return batch
+
+
+def _assert_ur_balance(chain: int, token: str, owner: str, amount_raw: int) -> None:
+    """Never pay gas for a batch the wallet cannot cover. Fails closed."""
+    try:
+        _, balance = ur_chain.read_token_balance(chain, token, owner)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("UR balance check failed for %s: %s", owner, exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Could not check your balance right now. Please try again shortly.",
+        ) from exc
+    if balance < amount_raw:
+        raise HTTPException(status_code=400, detail="Insufficient balance")
+
+
 @api_router.post("/ur/deposit/execute-7702", tags=["ur"])
 async def ur_deposit_execute_7702(
     req: _Ur7702DepositExecuteRequest,
@@ -14363,8 +14693,6 @@ async def ur_deposit_execute_7702(
     """
     if not supabase:
         raise HTTPException(status_code=503, detail="Database not available")
-    if not req.calls:
-        raise HTTPException(status_code=400, detail="`calls` must contain at least one call")
     link = await _resolve_caller_link(auth_user)
     ur_id = int(link["ur_id"])
     # The relayer pays gas to broadcast for `user_address`; bind it to the
@@ -14381,15 +14709,21 @@ async def ur_deposit_execute_7702(
     # broadcast would revert, burning relayer gas. Clears the instant the
     # source receipt confirms (LayerZero tail does not block new top-ups).
     await _assert_no_inflight_deposit(auth_user.user_id)
+    # The relayer pays for this batch, so it must be exactly the one the app
+    # builds. Raises before any job row or signature work happens.
+    batch = await asyncio.to_thread(_guard_ur_deposit_request, req)
 
     # Override UR's pre-fee quote outputAmount with the actual on-chain
     # credit for the direct deposit path (currently the only path).
     # See `_effective_deposit_target_amount` for the rationale.
-    effective_target_amount = _effective_deposit_target_amount(
-        source_token=req.source_token,
-        source_amount_raw=req.source_amount,
+    effective_target_amount = await asyncio.to_thread(
+        _effective_deposit_target_amount,
+        source_token="USDC",
+        source_amount_raw=str(batch.amount_raw),
         target_currency=req.target_currency,
-        quote_target_amount=req.target_amount,
+        quote_target_amount=_plausible_usd_credit(batch.amount_raw, req.target_amount)
+        if _iso_currency(req.target_currency) == "USD"
+        else None,
     )
 
     job = await asyncio.to_thread(
@@ -14399,8 +14733,8 @@ async def ur_deposit_execute_7702(
         ur_id=ur_id,
         kind=ur_db.JOB_KIND_DEPOSIT,
         source_chain_id=int(req.source_chain_id),
-        source_token=req.source_token,
-        source_amount=str(req.source_amount),
+        source_token="USDC",
+        source_amount=str(batch.amount_raw),
         target_chain_id=ur_chain.canonical_mantle_chain(),
         target_currency=req.target_currency,
         target_amount=str(effective_target_amount) if effective_target_amount else None,
@@ -14435,9 +14769,7 @@ async def ur_deposit_execute_7702(
             "s": req.authorization.s,
         }
 
-    calls_payload: List[Dict[str, Any]] = [
-        {"to": c.to, "value": c.value, "data": c.data} for c in req.calls
-    ]
+    calls_payload: List[Dict[str, Any]] = batch.calls
 
     try:
         result = await asyncio.to_thread(
@@ -14450,6 +14782,7 @@ async def ur_deposit_execute_7702(
             calls=calls_payload,
             user_signature=req.batch_signature,
             authorization=authorization_payload,
+            max_call_value_wei=batch.native_value_wei,
         )
     except ur_relayer.URRelayerError as exc:
         await asyncio.to_thread(
@@ -16302,6 +16635,44 @@ class _UrMintSubmitRequest(BaseModel):
     deadline: int
 
 
+async def _assert_mint_wallet_ownership(auth_user: PrivyAuthUser, evm_address: str) -> None:
+    owns = await _privy_user_owns_eth_address(auth_user.user_id, evm_address)
+    if owns is False:
+        raise HTTPException(
+            status_code=403,
+            detail="This wallet does not belong to your account.",
+        )
+    if owns is None and (os.getenv("PRIVY_APP_SECRET", "") or "").strip():
+        raise HTTPException(
+            status_code=503,
+            detail="Could not verify wallet ownership. Please try again.",
+        )
+
+
+async def _verified_mint_email(auth_user: PrivyAuthUser, claimed: Optional[str]) -> str:
+    """Email for a new bank account: the one Privy verified, not one typed in.
+
+    Trusting the request body let a script open accounts in bulk with made-up
+    addresses. Local dev without PRIVY_APP_SECRET keeps using `claimed`.
+    """
+    if not (os.getenv("PRIVY_APP_SECRET", "") or "").strip():
+        return (claimed or "").strip()
+    try:
+        email = await asyncio.to_thread(
+            privy_import.fetch_privy_user_email, auth_user.user_id, raise_on_error=True
+        )
+    except privy_import.PrivyImportError as exc:
+        raise HTTPException(
+            status_code=503, detail="Could not verify your email. Please try again."
+        ) from exc
+    if not email:
+        raise HTTPException(
+            status_code=400,
+            detail="Add and verify an email on your account to open a bank account.",
+        )
+    return email
+
+
 @api_router.post("/ur/mint/prepare", tags=["ur"])
 async def ur_mint_prepare(
     req: _UrMintPrepareRequest,
@@ -16329,15 +16700,9 @@ async def ur_mint_prepare(
     evm_address = Web3.to_checksum_address(evm_address)
 
     # Ownership gate: the EOA we mint to must belong to the caller's Privy
-    # account. Fail closed on an explicit negative; tolerate None (lookup
-    # unavailable / dev without PRIVY_APP_SECRET) — UR still verifies the user
-    # signature, which only the EOA owner can produce.
-    owns = await _privy_user_owns_eth_address(auth_user.user_id, evm_address)
-    if owns is False:
-        raise HTTPException(
-            status_code=403,
-            detail="This wallet does not belong to your account.",
-        )
+    # account. Do NOT require an email here: wallet-only users (MetaMask etc.)
+    # get the app's link-email sheet right after this call. Submit enforces it.
+    await _assert_mint_wallet_ownership(auth_user, evm_address)
 
     # 2. On-chain pre-check (UR requires this before mint): does the EOA
     # already own a URID? If so, adopt it instead of minting a duplicate.
@@ -16394,10 +16759,6 @@ async def ur_mint_submit(
         raise HTTPException(status_code=400, detail="Invalid evm_address")
     evm_address = Web3.to_checksum_address(evm_address)
 
-    email = (req.email or "").strip()
-    if "@" not in email:
-        raise HTTPException(status_code=400, detail="A valid email is required to mint")
-
     # Deadline must be fresh (not expired, not absurdly far out).
     now = int(time.time())
     if req.deadline <= now:
@@ -16424,12 +16785,7 @@ async def ur_mint_submit(
         )
 
     # Ownership gate (same policy as prepare).
-    owns = await _privy_user_owns_eth_address(auth_user.user_id, evm_address)
-    if owns is False:
-        raise HTTPException(
-            status_code=403,
-            detail="This wallet does not belong to your account.",
-        )
+    await _assert_mint_wallet_ownership(auth_user, evm_address)
 
     chain = ur_chain.canonical_mantle_chain()
 
@@ -16445,6 +16801,8 @@ async def ur_mint_submit(
             source="import",
         )
         return {"already_minted": True, "ur_id": int(existing_urid)}
+
+    email = await _verified_mint_email(auth_user, req.email)
 
     # Partner-signed mint.
     try:
@@ -18384,25 +18742,6 @@ class _UrFxQuoteRequest(BaseModel):
     input_amount: str
 
 
-class _UrFxRecordRequest(BaseModel):
-    """Persist an FX swap that the client has already broadcast on Mantle.
-
-    Frontend submits BOTH the approve and the swap calldata via the Privy
-    embedded wallet (two user signatures, two confirmations). On completion
-    it calls this endpoint so we can attach the tx hash to a job row for
-    history + future reconciliation against UR transaction webhooks.
-    """
-
-    idempotency_key: str
-    from_currency: str
-    to_currency: str
-    amount: str                       # decimal string of the FROM currency
-    expected_output_amount: str       # decimal string of the TO currency
-    swap_tx_hash: str                 # 0x... — the moneyExchangeExactIn tx
-    approve_tx_hash: Optional[str] = None  # optional; first-time/unlimited approve
-    exchange_rate: Optional[str] = None    # decimal string, for telemetry only
-
-
 def _fiat_to_raw_units(amount: str) -> int:
     """Decimal-string fiat amount (USD24 has 2 decimals) -> raw int units.
 
@@ -18643,67 +18982,9 @@ async def ur_fx_usd_rates(
     }
 
 
-@api_router.post("/ur/fx/record", tags=["ur"])
-async def ur_fx_record(
-    req: _UrFxRecordRequest,
-    auth_user: PrivyAuthUser = Depends(verify_privy_token),
-):
-    """Persist a user-broadcast FX swap into the jobs table.
-
-    Frontend has already submitted the on-chain swap via Privy. This endpoint
-    just records it so it shows up in transaction history alongside deposits
-    and (eventually) withdrawals, and so we have a stable id for retry /
-    receipt-polling. No on-chain work happens here.
-    """
-    if not supabase:
-        raise HTTPException(status_code=503, detail="Database not available")
-    ur_id = await _resolve_caller_urid(auth_user)
-
-    src = req.from_currency.upper()
-    dst = req.to_currency.upper()
-    if src == dst:
-        raise HTTPException(status_code=400, detail="from_currency and to_currency must differ")
-    tx_hash = (req.swap_tx_hash or "").strip().lower()
-    if not tx_hash.startswith("0x") or len(tx_hash) != 66:
-        raise HTTPException(status_code=400, detail="swap_tx_hash must be a 0x-prefixed 66-char hash")
-
-    mantle_chain = ur_chain.canonical_mantle_chain()
-    job = await asyncio.to_thread(
-        ur_db.create_job,
-        supabase,
-        privy_user_id=auth_user.user_id,
-        ur_id=ur_id,
-        kind=ur_db.JOB_KIND_FX,
-        source_chain_id=mantle_chain,
-        source_token=src,
-        source_amount=str(req.amount),
-        target_chain_id=mantle_chain,
-        target_currency=dst,
-        target_amount=str(req.expected_output_amount),
-        idempotency_key=req.idempotency_key,
-    )
-    if job.get("_idempotent_hit"):
-        # Idempotent retry — frontend already got this job once.
-        return {"job": _serialise_job(job), "idempotent": True}
-
-    # Atomically attach the tx hash + advance to `submitted`. The eventual
-    # webhook / lazy receipt reconciler will move it to `completed` once the
-    # Mantle tx confirms.
-    await asyncio.to_thread(
-        ur_db.transition_status_atomic,
-        supabase,
-        job_id=job["id"],
-        expected_status=ur_db.JOB_STATUS_CREATED,
-        new_status=ur_db.JOB_STATUS_SUBMITTED,
-        extra={"source_tx_hash": tx_hash},
-    )
-
-    latest = await asyncio.to_thread(ur_db.get_job, supabase, job["id"])
-    return {
-        "job": _serialise_job(latest or job),
-        "tx_hash": tx_hash,
-        "via": "user_signed_on_chain",
-    }
+# NOTE: POST /ur/fx/record was removed. It let a client write its own amounts
+# and any transaction hash into history (and so into PDF statements). The app
+# has used /ur/fx/execute-7702 since Convert went gasless.
 
 
 # --------------------------------------------------------------------------- #
@@ -18744,6 +19025,58 @@ class _UrFx7702ExecuteRequest(BaseModel):
     quote_expires_at: Optional[str] = None  # optional; FX quote is client-held today
 
 
+def _fiat_raw_to_str(raw: int) -> str:
+    from decimal import Decimal as _D
+
+    return str(_D(int(raw)) / (_D(10) ** ur_chain.FIAT_TOKEN_DECIMALS))
+
+
+def _guard_ur_fx_request(
+    req: "_UrFx7702ExecuteRequest", src: str, dst: str
+) -> Tuple[ur_call_guard.GuardedBatch, str]:
+    """Prove a Convert request is the app's own batch.
+
+    Returns the batch and the output amount to record. That amount comes from
+    the relay contract, never from the client: it ends up on bank statements.
+    """
+    chain = ur_chain.canonical_mantle_chain()
+    try:
+        amount_raw = _fiat_to_raw_units(req.source_amount)
+    except Exception as exc:  # noqa: BLE001 - any malformed decimal
+        raise HTTPException(status_code=400, detail="Invalid source_amount") from exc
+    try:
+        relay = ur_chain.get_relay_contract(chain)
+        input_token = ur_chain.get_fiat_token(chain, src)
+        output_token = ur_chain.get_fiat_token(chain, dst)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    try:
+        batch = ur_call_guard.guard_fx_batch(
+            [c.model_dump() for c in req.calls],
+            relay=relay,
+            input_token=input_token,
+            output_token=output_token,
+            amount_raw=amount_raw,
+        )
+    except ur_call_guard.URCallRejected as exc:
+        logger.warning("Rejected UR convert batch for %s: %s", req.user_address, exc)
+        raise HTTPException(status_code=400, detail=f"Invalid conversion: {exc}")
+    _assert_ur_balance(chain, input_token, req.user_address, amount_raw)
+    try:
+        quote = ur_chain.read_fx_quote(
+            chain,
+            input_token=input_token,
+            output_token=output_token,
+            input_amount_raw=amount_raw,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("UR convert quote failed: %s", exc)
+        raise HTTPException(
+            status_code=503, detail="Conversion rate is unavailable. Please try again shortly."
+        ) from exc
+    return batch, _fiat_raw_to_str(int(quote["output_amount_raw"]))
+
+
 @api_router.post("/ur/fx/execute-7702", tags=["ur"])
 async def ur_fx_execute_7702(
     req: _UrFx7702ExecuteRequest,
@@ -18756,13 +19089,8 @@ async def ur_fx_execute_7702(
     """
     if not supabase:
         raise HTTPException(status_code=503, detail="Database not available")
-    if not req.calls:
-        raise HTTPException(
-            status_code=400,
-            detail="`calls` must contain at least one entry (approve + swap)",
-        )
-    src = req.from_currency.upper()
-    dst = req.to_currency.upper()
+    src = _iso_currency(req.from_currency)
+    dst = _iso_currency(req.to_currency)
     if src == dst:
         raise HTTPException(
             status_code=400,
@@ -18793,6 +19121,7 @@ async def ur_fx_execute_7702(
     await _assert_caller_owns_wallet(auth_user, req.user_address)
     _assert_quote_not_expired(req.quote_expires_at)
     await _enforce_ur_job_rate_limit(auth_user.user_id)
+    batch, expected_output = await asyncio.to_thread(_guard_ur_fx_request, req, src, dst)
 
     job = await asyncio.to_thread(
         ur_db.create_job,
@@ -18802,10 +19131,10 @@ async def ur_fx_execute_7702(
         kind=ur_db.JOB_KIND_FX,
         source_chain_id=int(req.source_chain_id),
         source_token=src,
-        source_amount=str(req.source_amount),
+        source_amount=_fiat_raw_to_str(batch.amount_raw),
         target_chain_id=int(req.source_chain_id),  # FX is in-chain
         target_currency=dst,
-        target_amount=str(req.target_amount) if req.target_amount else None,
+        target_amount=expected_output,
         idempotency_key=req.idempotency_key,
     )
 
@@ -18836,9 +19165,7 @@ async def ur_fx_execute_7702(
             "s": req.authorization.s,
         }
 
-    calls_payload: List[Dict[str, Any]] = [
-        {"to": c.to, "value": c.value, "data": c.data} for c in req.calls
-    ]
+    calls_payload: List[Dict[str, Any]] = batch.calls
 
     try:
         result = await asyncio.to_thread(
@@ -21107,31 +21434,52 @@ app.include_router(api_router)
 # Geo-fence middleware — enforces block on ALL API routes so users cannot
 # bypass the frontend check by calling the API directly.
 # Runs *after* CORS (added below) so preflight OPTIONS still work.
-# Fail-open: if lookup fails (None), allow the request through.
+# Fail-open: an address with no known country is let through.
 # ---------------------------------------------------------------------------
 @app.middleware("http")
 async def geo_block_middleware(request: Request, call_next):
     if _APPLE_REVIEW_BYPASS:
         return await call_next(request)
 
-    path = request.url.path
-    # Skip exempt paths and non-API routes
-    if (
-        path in _GEO_EXEMPT_PATHS
-        or path.startswith("/api/showcase")
-        or not path.startswith("/api/")
+    if geo_block.refuses(
+        method=request.method,
+        path=request.url.path,
+        ip=_get_client_ip(request),
+        user_agent=request.headers.get("user-agent"),
     ):
-        return await call_next(request)
-
-    ip = _get_client_ip(request)
-    country = await _lookup_country(ip)
-
-    if country in _GEO_BLOCKED_COUNTRIES:
         return JSONResponse(
             status_code=451,  # Unavailable For Legal Reasons
             content={"detail": "This service is not available in your region."},
         )
 
+    return await call_next(request)
+
+
+# ---------------------------------------------------------------------------
+# UR / banking kill switch. Hiding the Bank tab in the app does NOT close the
+# API: these routes stay reachable by anyone with a login. Off unless
+# UR_ENABLED=1, so a deployment that never launched banking exposes none of it.
+# Trading, the Bridge2 relayer and wallet withdrawals never pass through here.
+# ---------------------------------------------------------------------------
+_UR_PATH_PREFIXES = (
+    "/api/ur/",
+    "/api/webhooks/ur",
+    "/api/dev/",
+    "/api/rewards/dev/",
+)
+
+
+def _ur_enabled() -> bool:
+    return (os.getenv("UR_ENABLED", "") or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+@app.middleware("http")
+async def ur_kill_switch_middleware(request: Request, call_next):
+    if request.url.path.startswith(_UR_PATH_PREFIXES) and not _ur_enabled():
+        # 404 on purpose: the app already reads it as "no bank account".
+        return JSONResponse(
+            status_code=404, content={"detail": "Banking is not available."}
+        )
     return await call_next(request)
 
 

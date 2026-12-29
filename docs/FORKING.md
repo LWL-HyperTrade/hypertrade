@@ -64,7 +64,7 @@ When you enable banking: [BANKING_UR.md](./BANKING_UR.md).
 
 ### Banking rollout stages (builders)
 
-Three switches control what users see:
+The API itself is off until the backend has `UR_ENABLED=1`. Three more switches control what users see:
 
 | Switch | Where | Default |
 |--------|--------|---------|

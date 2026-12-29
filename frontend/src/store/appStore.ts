@@ -45,6 +45,9 @@ interface AppState {
    */
   activeTradingBook: ActiveTradingBook;
 
+  /** Blocked country where people may still take their funds out. Not persisted. */
+  withdrawOnly: boolean;
+
   // Actions
   setAuthenticated: (isAuth: boolean, user?: any) => void;
   setGuest: (isGuest: boolean) => void;
@@ -56,6 +59,7 @@ interface AppState {
   setTradingEnv: (env: TradingEnv) => void;
   setActiveTradingBook: (book: ActiveTradingBook) => void;
   clearActiveTradingBook: () => void;
+  enterWithdrawOnly: () => void;
   logout: () => void;
 }
 
@@ -75,7 +79,7 @@ function normalizeActiveBook(raw: unknown): ActiveTradingBook {
   return { agentId, subAddress: sub, name };
 }
 
-export const useAppStore = create<AppState>((set) => ({
+export const useAppStore = create<AppState>((set, get) => ({
   isAuthenticated: false,
   isGuest: true,
   user: null,
@@ -85,6 +89,7 @@ export const useAppStore = create<AppState>((set) => ({
   error: null,
   tradingEnv: _hydratedEnv,
   activeTradingBook: MAIN_TRADING_BOOK,
+  withdrawOnly: false,
 
   setAuthenticated: (isAuth, user = null) => {
     setHomeHeroAuthedHint(isAuth);
@@ -135,6 +140,12 @@ export const useAppStore = create<AppState>((set) => ({
   clearActiveTradingBook: () => {
     set({ activeTradingBook: MAIN_TRADING_BOOK });
     persistActiveBook(MAIN_TRADING_BOOK);
+  },
+
+  enterWithdrawOnly: () => {
+    // Demo mode disables Trade -> Wallet, which is the way out for real funds.
+    get().setTradingEnv('mainnet');
+    set({ withdrawOnly: true });
   },
 
   logout: () => {

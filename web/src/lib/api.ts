@@ -50,6 +50,11 @@ export async function fetchHealth(): Promise<{ status?: string }> {
   return request('/health');
 }
 
+/** `withdrawals`: blocked here, but may still take funds out. */
+export async function fetchRegion(): Promise<{ allowed: boolean; withdrawals?: boolean }> {
+  return request('/geo-check');
+}
+
 export async function fetchBuilderConfig(): Promise<{ address: string; fee: number }> {
   return request('/builder-config');
 }
@@ -491,7 +496,26 @@ export async function depositWithPermit(
   });
 }
 
-/** Gasless Arbitrum USDC send to an external wallet (relayer pays gas). */
+export type WalletTransferFee = {
+  feeBaseUnits: string;
+  feeUsdc: string;
+};
+
+/**
+ * Fee for withdrawing USDC to an external wallet. `null` = this backend
+ * predates the fee. Throws on anything else: never guess what a user pays.
+ */
+export async function fetchWalletTransferFee(): Promise<WalletTransferFee | null> {
+  const res = await fetch(`${API_BASE}/wallet/transfer-fee`);
+  if (res.status === 404) return null;
+  const data = (await res.json().catch(() => null)) as WalletTransferFee | null;
+  if (!res.ok || !data || !/^\d+$/.test(data.feeBaseUnits ?? '')) {
+    throw new Error('Could not load the network fee');
+  }
+  return data;
+}
+
+/** Arbitrum USDC send to an external wallet. Relayer pays the ETH gas, the user the USDC fee. */
 export async function transferWithPermit(
   body: {
     user: string;
@@ -501,6 +525,7 @@ export async function transferWithPermit(
     signature: string;
     intent_signature: string;
     signed_nonce?: number;
+    fee?: string;
   },
   token: string,
 ): Promise<{ ok: boolean; txHash: string }> {

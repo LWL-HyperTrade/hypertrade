@@ -25,6 +25,12 @@ import { colors } from '../theme/colors';
 const SHEET_TRAVEL = 720;
 const MIN_USDC = 5;
 
+/** "0.10", but keep extra digits if the fee is ever set to e.g. 0.125. */
+function formatFeeUsdc(fee: number): string {
+  const short = fee.toFixed(2);
+  return Number(short) === fee ? short : String(fee);
+}
+
 export interface ExternalWithdrawBottomSheetProps {
   visible: boolean;
   onClose: () => void;
@@ -35,6 +41,8 @@ export interface ExternalWithdrawBottomSheetProps {
   onWithdrawAmountChange: (value: string) => void;
   walletUsdcFloat: number | null;
   walletLoading: boolean;
+  /** Network fee taken out of the amount. `null` until known (submit is blocked). */
+  feeUsdc: number | null;
   showTradeToWalletHint: boolean;
   transferLimit: {
     remaining: number;
@@ -61,6 +69,7 @@ export function ExternalWithdrawBottomSheet({
   onWithdrawAmountChange,
   walletUsdcFloat,
   walletLoading,
+  feeUsdc,
   showTradeToWalletHint,
   transferLimit,
   canSubmit,
@@ -191,7 +200,11 @@ export function ExternalWithdrawBottomSheet({
   const exceedsBalance =
     walletUsdcFloat !== null && amountNum >= MIN_USDC && amountNum > walletUsdcFloat;
   const showNetNote =
+    feeUsdc !== null &&
     amountNum >= MIN_USDC && walletUsdcFloat !== null && amountNum <= walletUsdcFloat;
+
+  const feeText = feeUsdc === null ? '' : formatFeeUsdc(feeUsdc);
+  const receivesText = (gross: number) => Math.max(0, gross - (feeUsdc ?? 0)).toFixed(2);
 
   return (
     <Modal
@@ -338,9 +351,14 @@ export function ExternalWithdrawBottomSheet({
                   </View>
                 </View>
 
+                {feeUsdc !== null && feeUsdc > 0 ? (
+                  <Text style={styles.netNote}>
+                    {t('withdraw.networkFee', { fee: feeText })}
+                  </Text>
+                ) : null}
                 {showNetNote ? (
                   <Text style={styles.netNote}>
-                    {t('withdraw.recipientReceives', { amount: amountNum.toFixed(2) })}
+                    {t('withdraw.recipientReceives', { amount: receivesText(amountNum) })}
                   </Text>
                 ) : null}
                 {belowMin ? (
@@ -401,6 +419,13 @@ export function ExternalWithdrawBottomSheet({
               <Text style={styles.confirmMessage}>
                 {t('withdraw.confirmMessage', { amount: confirmAmount })}
               </Text>
+              {feeUsdc !== null && feeUsdc > 0 ? (
+                <Text style={styles.confirmMessage}>
+                  {t('withdraw.networkFee', { fee: feeText })}
+                  {'\n'}
+                  {t('withdraw.recipientReceives', { amount: receivesText(Number(confirmAmount)) })}
+                </Text>
+              ) : null}
 
               <View style={styles.confirmAddressBox}>
                 <Text style={styles.confirmAddressLabel}>{t('withdraw.toAddress')}</Text>

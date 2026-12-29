@@ -558,6 +558,9 @@
     "resetsIn": "{{hours}}時間後にリセット",
     "tryAgainLater": "後でもう一度お試しください",
     "recipientReceives": "受取人が受け取る金額：{{amount}} USDC",
+    "networkFee": "ネットワーク手数料：{{fee}} USDC",
+    "feeUnavailable": "ネットワーク手数料を読み込めませんでした。もう一度お試しください。",
+    "feeChanged": "ネットワーク手数料が変更されました。内容を確認してもう一度お試しください。",
     "withdraw": "出金",
     "scanWalletAddress": "ウォレットアドレスをスキャン",
     "positionQRCode": "QRコードをフレーム内に配置してください",
@@ -1180,7 +1183,8 @@
     "arbiscanLinkCopied": "Arbiscanリンクがコピーされました",
     "copyArbiscanLink": "Arbiscanリンクをコピー",
     "viewOnArbiscan": "Arbiscanで表示",
-    "openArbiscanFailed": "Arbiscanを開くに失敗しました"
+    "openArbiscanFailed": "Arbiscanを開くに失敗しました",
+    "withdrawalFee": "出金ネットワーク手数料"
   },
   "notifications": {
     "title": "通知",
@@ -1317,7 +1321,7 @@
       },
       "withdrawToExternal": {
         "question": "USDCをMetaMaskやBinanceなどの外部ウォレットに出金できますか？",
-        "answer": "はい。プロフィール → 「設定」 → 「USDCを出金」に移動します。宛先のウォレットアドレスと金額を入力してください。出金はオンチェーンで処理され、通常2〜4分で完了します。"
+        "answer": "はい。プロフィール → 「設定」 → 「USDCを出金」に移動します。宛先のウォレットアドレスと金額を入力してください。出金はオンチェーンで処理され、通常2〜4分で完了します。少額のネットワーク手数料が出金額から差し引かれ、確認前に表示されます。"
       },
       "whyMoveFunds": {
         "question": "なぜウォレット残高とトレード残高の間で資金を移動させる必要があるのですか？",
@@ -1578,7 +1582,7 @@
       "feeStructure": {
         "heading": "6. 手数料体系",
         "body": "お客様は、本アプリの利用に伴う適用手数料を支払うことに同意します。正確な金額は、各取引の確認前にアプリ内で表示されます。",
-        "disclosure": "• 手数料: HYPERTRADEはアプリに表示される範囲を超えて追加手数料を課しません。取引、ブリッジ、入金、出金の費用は、該当するプロトコルまたは第三者プロバイダー（例: Hyperliquid、MoonPay）が設定します。Cash機能はフィンテックプロバイダーの料金表に従います — 概要はアプリ内の銀行FAQをご覧ください。",
+        "disclosure": "• 手数料: HYPERTRADEはアプリに表示される範囲を超えて追加手数料を課しません。取引、ブリッジ、入金、出金の費用は、該当するプロトコルまたは第三者プロバイダー（例: Hyperliquid、MoonPay）が設定します。Cash機能はフィンテックプロバイダーの料金表に従います — 概要はアプリ内の銀行FAQをご覧ください。 外部ウォレットへの出金には、HYPERTRADEが少額の定額ネットワーク手数料を課し、確認前に表示します。",
         "finalBody": "パーペチュアルのファンディングレートはプロトコルが決定し、HYPERTRADEではありません。"
       },
       "tradingRisksLiquidation": {

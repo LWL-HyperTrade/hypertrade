@@ -162,7 +162,7 @@ function SharedAiTradeConfirmModal({
           <Text style={styles.body}>
             {t('aiAgents.sharedTradeWarnDesc', {
               symbol: symbol || '—',
-              name: agentName || t('aiAgents.title', 'AI Agents'),
+              name: agentName || t('aiAgents.title', { defaultValue: 'AI Agents' }),
             })}
           </Text>
 

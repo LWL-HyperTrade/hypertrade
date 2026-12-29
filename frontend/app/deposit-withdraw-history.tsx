@@ -22,6 +22,7 @@ import { useAuth } from '../src/providers/AuthContext';
 import { showToast } from '../src/lib/toast';
 import { getUserDepositWithdrawalHistory } from '../src/lib/hyperliquid';
 import { openHttpsUrl } from '../src/lib/openHttpsUrl';
+import { fetchWalletTransferFee } from '../src/lib/api';
 import { 
   fetchArbitrumUsdcTransfers, 
   getPendingTransactions, 
@@ -104,6 +105,15 @@ export default function DepositWithdrawHistoryScreen() {
     enabled: !!userAddress && userAddress.startsWith('0x'),
     refetchInterval: 30000,
   });
+
+  // Fee payments are separate on-chain transfers; label them instead of
+  // showing an unexplained send. Best effort: history works without it.
+  const { data: withdrawFee } = useQuery({
+    queryKey: ['wallet_transfer_fee'],
+    queryFn: fetchWalletTransferFee,
+    staleTime: 60_000,
+  });
+  const feeTreasuryLower = withdrawFee?.treasury?.toLowerCase() ?? null;
 
   const isLoading = hlLoading || arbLoading;
   const isRefetching = hlRefetching || arbRefetching;
@@ -260,6 +270,10 @@ export default function DepositWithdrawHistoryScreen() {
       seenHashes.add(hashLower);
 
       const isIncoming = transfer.type === 'in';
+      // Fees are capped at 1 USDC server-side, so a real send to the same
+      // address (minimum 5 USDC) is never mislabelled.
+      const isWithdrawalFee =
+        !isIncoming && !!feeTreasuryLower && toLower === feeTreasuryLower && transferAmount <= 1;
 
       transactions.push({
         id: `arb-${transfer.hash}`,
@@ -268,7 +282,11 @@ export default function DepositWithdrawHistoryScreen() {
         amount: transfer.amount,
         timestamp: transfer.timestamp,
         status: 'confirmed',
-        description: isIncoming ? t('transactionHistory.receivedUsdc') : t('transactionHistory.sentUsdc'),
+        description: isIncoming
+          ? t('transactionHistory.receivedUsdc')
+          : isWithdrawalFee
+            ? t('transactionHistory.withdrawalFee')
+            : t('transactionHistory.sentUsdc'),
         from: transfer.from,
         to: transfer.to,
       });
@@ -279,7 +297,7 @@ export default function DepositWithdrawHistoryScreen() {
 
     pendingToRemoveRef.current = toRemove;
     return transactions;
-  }, [hlLedger, arbTransfers, pendingTxs, t]);
+  }, [hlLedger, arbTransfers, pendingTxs, feeTreasuryLower, t]);
 
   // Flush pending-tx cleanup outside of render (side effects must not live in useMemo)
   useEffect(() => {

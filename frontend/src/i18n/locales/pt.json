@@ -558,6 +558,9 @@
     "resetsIn": "Reseta em {{hours}}h",
     "tryAgainLater": "Tente novamente mais tarde.",
     "recipientReceives": "O destinatário receberá: {{amount}} USDC",
+    "networkFee": "Taxa de rede: {{fee}} USDC",
+    "feeUnavailable": "Não foi possível carregar a taxa de rede. Tente novamente.",
+    "feeChanged": "A taxa de rede mudou. Revise e tente novamente.",
     "withdraw": "Sacar",
     "scanWalletAddress": "Escanear endereço da carteira",
     "positionQRCode": "Posicione o QR code dentro do quadro",
@@ -1154,7 +1157,8 @@
     "arbiscanLinkCopied": "Link do Arbiscan copiado",
     "copyArbiscanLink": "Copiar link do Arbiscan",
     "viewOnArbiscan": "Ver no Arbiscan",
-    "openArbiscanFailed": "Erro ao abrir o Arbiscan"
+    "openArbiscanFailed": "Erro ao abrir o Arbiscan",
+    "withdrawalFee": "Taxa de rede do saque"
   },
   "notifications": {
     "title": "Notificações",
@@ -1291,7 +1295,7 @@
       },
       "withdrawToExternal": {
         "question": "Posso sacar meu USDC para uma carteira externa, como MetaMask ou Binance?",
-        "answer": "Sim! Acesse Perfil → \"Configurações e Recursos\" → \"Sacar USDC (Externo)\". Insira o endereço da carteira de destino e o valor que deseja sacar. Os saques são processados on-chain e normalmente são concluídos em 2 a 4 minutos."
+        "answer": "Sim! Acesse Perfil → \"Configurações e Recursos\" → \"Sacar USDC (Externo)\". Insira o endereço da carteira de destino e o valor que deseja sacar. Os saques são processados on-chain e normalmente são concluídos em 2 a 4 minutos. Uma pequena taxa de rede é descontada do valor e exibida antes da confirmação."
       },
       "whyMoveFunds": {
         "question": "Por que preciso mover fundos entre o saldo da carteira e o saldo de trading?",
@@ -1552,7 +1556,7 @@
       "feeStructure": {
         "heading": "6. Estrutura de taxas",
         "body": "Você concorda em pagar as taxas aplicáveis pelo uso da Interface. Os valores exatos são exibidos no app antes de você confirmar cada transação.",
-        "disclosure": "• Taxas: a HYPERTRADE não adiciona taxas além das que a Interface exibe. Custos de trading, pontes (bridge), depósitos e saques são definidos pelo protocolo ou provedores terceiros (ex: Hyperliquid, MoonPay). Os recursos Cash opcionais seguem a tabela do parceiro financeiro — consulte o FAQ do Banco no app para ver o resumo.",
+        "disclosure": "• Taxas: a HYPERTRADE não adiciona taxas além das que a Interface exibe. Custos de trading, pontes (bridge), depósitos e saques são definidos pelo protocolo ou provedores terceiros (ex: Hyperliquid, MoonPay). Os recursos Cash opcionais seguem a tabela do parceiro financeiro — consulte o FAQ do Banco no app para ver o resumo. A HYPERTRADE cobra uma pequena taxa de rede fixa em saques para carteiras externas, exibida antes da confirmação.",
         "finalBody": "As taxas de funding em posições perpétuas são determinadas pelo protocolo, não pela HYPERTRADE."
       },
       "tradingRisksLiquidation": {

@@ -54,7 +54,7 @@
  *   POST /api/ur/fx/execute-7702  : relayer dispatch (gasless)
  *
  * NOT used (kept for reference, will be deleted later):
- *   POST /api/ur/fx/record        : old user-gas path; replaced by execute-7702
+ *   POST /api/ur/fx/record        : removed; replaced by execute-7702
  */
 import React, {
   useCallback,

@@ -7,7 +7,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { colors } from '../src/theme/colors';
-import { fetchAssets, fetchCryptoAssets, type Asset } from '../src/lib/api';
+import { fetchAssets, fetchCryptoAssets, fetchWalletTransferFee, type Asset } from '../src/lib/api';
 import { useBuilderConfig } from '../src/providers/BuilderConfigProvider';
 import { getSpotBuilderFeeTenthsBps } from '../src/lib/hyperliquid';
 import {
@@ -27,14 +27,14 @@ type FeeRow = {
   maker: string;
 };
 
-type OtherFeeValue = 'free' | '0.2%' | '1USDC' | '5USD' | '50USD';
+type OtherFeeValue = 'free' | '0.2%' | '1USDC' | '5USD' | '50USD' | 'walletTransfer';
 
 const OTHER_FEES_CORE: { key: string; fee: OtherFeeValue }[] = [
   { key: 'walletCreation', fee: 'free' },
   { key: 'deposits', fee: 'free' },
   { key: 'walletToTrade', fee: 'free' },
   { key: 'tradeToWallet', fee: '1USDC' },
-  { key: 'withdrawals', fee: 'free' },
+  { key: 'withdrawals', fee: 'walletTransfer' },
 ];
 
 /** Tier-3 neobank / card / IBAN rows — hidden when EXPO_PUBLIC_ENABLE_BANKING=false. */
@@ -54,8 +54,14 @@ const OTHER_FEES = BANKING_ENABLED
   ? [...OTHER_FEES_CORE, ...OTHER_FEES_BANKING]
   : OTHER_FEES_CORE;
 
-function formatOtherFeeValue(fee: OtherFeeValue, freeLabel: string): string {
+function formatOtherFeeValue(
+  fee: OtherFeeValue,
+  freeLabel: string,
+  walletTransferLabel: string,
+): string {
   switch (fee) {
+    case 'walletTransfer':
+      return walletTransferLabel;
     case 'free':
       return freeLabel;
     case '1USDC':
@@ -125,6 +131,19 @@ export default function FeesScreen() {
     staleTime: 60_000,
     refetchInterval: 120_000,
   });
+
+  // Set on the server, so read it instead of hardcoding a number that can drift.
+  const { data: withdrawFee } = useQuery({
+    queryKey: ['wallet_transfer_fee'],
+    queryFn: fetchWalletTransferFee,
+    staleTime: 60_000,
+  });
+  const walletTransferLabel =
+    withdrawFee === undefined
+      ? '—'
+      : Number(withdrawFee?.feeBaseUnits ?? '0') > 0
+        ? `${withdrawFee?.feeUsdc} USDC`
+        : t('fees.free');
 
   const handleBack = useCallback(() => {
     router.back();
@@ -299,7 +318,7 @@ export default function FeesScreen() {
                 styles.otherFeeValue,
                 item.fee === 'free' && { color: colors.status.success },
               ]}>
-                {formatOtherFeeValue(item.fee, t('fees.free'))}
+                {formatOtherFeeValue(item.fee, t('fees.free'), walletTransferLabel)}
               </Text>
             </View>
           </View>

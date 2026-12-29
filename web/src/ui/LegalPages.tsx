@@ -113,7 +113,7 @@ function termsFor(b: string): Section[] {
       heading: '6. Fee Structure',
       lines: [
         'You agree to pay applicable fees for using the Interface. Exact amounts are shown in the Interface before you confirm each transaction.',
-        `• Fees: ${PLATFORM} may charge platform fees for activating a builder wallet or launching a creator coin, as displayed in the Interface. Trading, bridge, deposit, and withdrawal costs are set by Hyperliquid or other protocol/third-party providers. ${creator ? `${b} charges` : 'Creator apps may charge'} a builder fee on fills as configured by the app owner and shown on the app page.`,
+        `• Fees: ${PLATFORM} may charge platform fees for activating a builder wallet or launching a creator coin, as displayed in the Interface. Trading, bridge, deposit, and withdrawal costs are set by Hyperliquid or other protocol/third-party providers. ${PLATFORM} charges a small flat network fee on withdrawals to external wallets, shown before you confirm. ${creator ? `${b} charges` : 'Creator apps may charge'} a builder fee on fills as configured by the app owner and shown on the app page.`,
         `Funding rates and protocol fees on perpetual positions are determined by Hyperliquid, not ${b}.`,
       ],
     },

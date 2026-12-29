@@ -558,6 +558,9 @@
     "resetsIn": "Reset dalam {{hours}} jam",
     "tryAgainLater": "Coba lagi nanti.",
     "recipientReceives": "Penerima akan menerima: {{amount}} USDC",
+    "networkFee": "Biaya jaringan: {{fee}} USDC",
+    "feeUnavailable": "Gagal memuat biaya jaringan. Silakan coba lagi.",
+    "feeChanged": "Biaya jaringan telah berubah. Silakan periksa dan coba lagi.",
     "withdraw": "Tarik",
     "scanWalletAddress": "Pindai Alamat Dompet",
     "positionQRCode": "Posisikan kode QR dalam bingkai",
@@ -1154,7 +1157,8 @@
     "arbiscanLinkCopied": "Tautan Arbiscan disalin",
     "copyArbiscanLink": "Salin tautan Arbiscan",
     "viewOnArbiscan": "Lihat di Arbiscan",
-    "openArbiscanFailed": "Gagal membuka Arbiscan"
+    "openArbiscanFailed": "Gagal membuka Arbiscan",
+    "withdrawalFee": "Biaya jaringan penarikan"
   },
   "notifications": {
     "title": "Notifikasi",
@@ -1291,7 +1295,7 @@
       },
       "withdrawToExternal": {
         "question": "Bisakah saya menarik USDC ke dompet eksternal seperti MetaMask atau Binance?",
-        "answer": "Ya! Buka Profil → 'Pengaturan' → 'Tarik USDC'. Masukkan alamat dompet tujuan dan jumlah yang ingin ditarik. Penarikan diproses on-chain dan biasanya selesai dalam 2-4 menit."
+        "answer": "Ya! Buka Profil → 'Pengaturan' → 'Tarik USDC'. Masukkan alamat dompet tujuan dan jumlah yang ingin ditarik. Penarikan diproses on-chain dan biasanya selesai dalam 2-4 menit. Biaya jaringan kecil dipotong dari jumlah tersebut dan ditampilkan sebelum Anda mengonfirmasi."
       },
       "whyMoveFunds": {
         "question": "Mengapa saya perlu memindahkan dana antara saldo dompet dan saldo trading?",
@@ -1552,7 +1556,7 @@
       "feeStructure": {
         "heading": "6. Struktur Biaya",
         "body": "Anda setuju membayar biaya yang berlaku untuk menggunakan Antarmuka. Jumlah pastinya ditampilkan di aplikasi sebelum Anda mengonfirmasi setiap transaksi.",
-        "disclosure": "• Biaya: HYPERTRADE tidak menambah biaya di luar yang ditampilkan Antarmuka. Biaya trading, bridge, deposit, dan penarikan ditetapkan oleh protokol atau penyedia pihak ketiga (mis. Hyperliquid, MoonPay). Fitur Cash opsional mengikuti jadwal biaya mitra fintech — lihat FAQ Perbankan di aplikasi untuk ringkasan.",
+        "disclosure": "• Biaya: HYPERTRADE tidak menambah biaya di luar yang ditampilkan Antarmuka. Biaya trading, bridge, deposit, dan penarikan ditetapkan oleh protokol atau penyedia pihak ketiga (mis. Hyperliquid, MoonPay). Fitur Cash opsional mengikuti jadwal biaya mitra fintech — lihat FAQ Perbankan di aplikasi untuk ringkasan. HYPERTRADE mengenakan biaya jaringan tetap yang kecil untuk penarikan ke dompet eksternal, yang ditampilkan sebelum Anda mengonfirmasi.",
         "finalBody": "Funding rate pada posisi perpetual ditentukan oleh protokol, bukan HYPERTRADE."
       },
       "tradingRisksLiquidation": {

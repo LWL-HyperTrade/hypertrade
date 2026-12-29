@@ -1,7 +1,8 @@
 /**
- * Gasless Arbitrum USDC withdraw to an external wallet — same path as
+ * Arbitrum USDC withdraw to an external wallet — same path as
  * `frontend/app/profile.tsx` `handleExternalWithdrawSubmit`
- * (permit + TransferIntent, relayer pays gas, daily cap).
+ * (permit + TransferIntent). The relayer pays the ETH gas; the user
+ * pays the flat USDC fee they sign, taken out of the amount.
  */
 import { getAddress, parseUnits, type Hex } from 'viem';
 import { fetchRelayerAddress, transferWithPermit } from './api';
@@ -20,6 +21,8 @@ const INTENT_DOMAIN = {
   version: '1',
   verifyingContract: '0x0000000000000000000000000000000000000000' as const,
 } as const;
+/** v2 adds a signed `fee`. Backend: WALLET_TRANSFER_INTENT_DOMAIN_VERSION_FEE. */
+const INTENT_VERSION_WITH_FEE = '2';
 
 function buildTransferIntentTypedData(args: {
   owner: Hex;
@@ -27,6 +30,7 @@ function buildTransferIntentTypedData(args: {
   amount: string;
   deadline: number;
   relayer: Hex;
+  fee?: string;
 }) {
   return {
     types: {
@@ -42,12 +46,13 @@ function buildTransferIntentTypedData(args: {
         { name: 'amount', type: 'uint256' },
         { name: 'deadline', type: 'uint256' },
         { name: 'relayer', type: 'address' },
+        ...(args.fee !== undefined ? [{ name: 'fee', type: 'uint256' }] : []),
       ],
     },
     primaryType: 'TransferIntent' as const,
     domain: {
       name: INTENT_DOMAIN.name,
-      version: INTENT_DOMAIN.version,
+      version: args.fee !== undefined ? INTENT_VERSION_WITH_FEE : INTENT_DOMAIN.version,
       chainId: ARBITRUM_CHAIN_ID,
       verifyingContract: INTENT_DOMAIN.verifyingContract,
     },
@@ -57,6 +62,7 @@ function buildTransferIntentTypedData(args: {
       amount: args.amount,
       deadline: String(args.deadline),
       relayer: args.relayer,
+      ...(args.fee !== undefined ? { fee: args.fee } : {}),
     },
   };
 }
@@ -83,6 +89,8 @@ export async function withdrawArbUsdcToExternal(args: {
   user: Hex;
   destination: string;
   amountUsdc: string;
+  /** The fee shown to the user, in base units. Omit on backends without one. */
+  feeBaseUnits?: string;
   accessToken: string;
 }): Promise<{ txHash: string }> {
   const dest = getAddress(args.destination) as Hex;
@@ -108,6 +116,7 @@ export async function withdrawArbUsdcToExternal(args: {
     amount: amountStr,
     deadline,
     relayer,
+    fee: args.feeBaseUnits,
   });
   const intentSignature = await signTypedDataV4(args.provider, owner, intent);
 
@@ -143,6 +152,7 @@ export async function withdrawArbUsdcToExternal(args: {
       signature,
       intent_signature: intentSignature,
       signed_nonce: permit.signed_nonce,
+      fee: args.feeBaseUnits,
     },
     args.accessToken,
   );

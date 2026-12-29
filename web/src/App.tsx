@@ -15,6 +15,7 @@ import { LoginPage } from './ui/LoginPage';
 import { DocsPage } from './ui/DocsPage';
 import { PrivacyPage, TermsPage } from './ui/LegalPages';
 import { HlAutoSetup } from './lib/useHlAutoSetup';
+import { RegionGate, useRegion } from './ui/RegionGate';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -27,15 +28,22 @@ export function App() {
     <WebAuthRoot>
       <QueryClientProvider client={queryClient}>
         <DropSessionOnUserChange />
-        <HlAutoSetup />
+        <TradingSetup />
         <BrowserRouter>
-          <BrandedHostProvider>
-            <AppRoutes />
-          </BrandedHostProvider>
+          <RegionGate>
+            <BrandedHostProvider>
+              <AppRoutes />
+            </BrandedHostProvider>
+          </RegionGate>
         </BrowserRouter>
       </QueryClientProvider>
     </WebAuthRoot>
   );
+}
+
+/** No trading approvals for someone who may only withdraw. */
+function TradingSetup() {
+  return useRegion().blocked ? null : <HlAutoSetup />;
 }
 
 /** Launch wizard draft + `my-tenants` are not login-scoped. Drop both when the Privy user changes. */

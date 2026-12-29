@@ -15,6 +15,9 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY backend /app
 
+# Fresh country data for the geo-fence. Keeps the copy in the repo if this fails.
+RUN python update_ip_country.py || true
+
 # Railway provides $PORT
 CMD ["sh", "-c", "uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000}"]
 

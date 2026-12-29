@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { fetchWalletTransferFee } from '../lib/api';
 import type { AssetRow } from '../lib/tenants';
 import {
   DEFAULT_PERP_MAKER_RATE,
@@ -33,7 +35,6 @@ const OTHER_FEES: { label: string; value: string; free?: boolean }[] = [
   { label: 'Wallet → Trade', value: 'Free', free: true },
   { label: 'Send on Hyperliquid', value: 'Free', free: true },
   { label: 'Trade → Wallet', value: '1 USDC' },
-  { label: 'Withdrawals', value: 'Free', free: true },
 ];
 
 function formatRateRange(rates: number[], digits = 3): string {
@@ -80,6 +81,22 @@ function ratesForAssets(
  */
 export function FeesSheet({ builderFeeTenths, buybackPct = 0, burnPct = 0, assets, onClose }: Props) {
   const builderRate = builderFeeRateFromTenths(builderFeeTenths);
+  // Set on the server, so read it instead of hardcoding a number that can drift.
+  const { data: withdrawFee } = useQuery({
+    queryKey: ['wallet-transfer-fee'],
+    queryFn: fetchWalletTransferFee,
+    staleTime: 60_000,
+  });
+  const withdrawFree =
+    withdrawFee !== undefined && Number(withdrawFee?.feeBaseUnits ?? '0') === 0;
+  const otherFees = [
+    ...OTHER_FEES,
+    {
+      label: 'Withdraw to external wallet',
+      value: withdrawFee === undefined ? '—' : withdrawFree ? 'Free' : `${withdrawFee?.feeUsdc} USDC`,
+      free: withdrawFree,
+    },
+  ];
 
   const rows: FeeRow[] = useMemo(() => {
     const majors = assets.filter((a) => !a.isHip3 && !a.coin.includes(':') && a.category === 'crypto');
@@ -220,7 +237,7 @@ export function FeesSheet({ builderFeeTenths, buybackPct = 0, burnPct = 0, asset
 
           <div>
             <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-fg-subtle">Transfers</div>
-            {OTHER_FEES.map((item, i) => (
+            {otherFees.map((item, i) => (
               <div
                 key={item.label}
                 className={`flex items-center justify-between py-2 text-[12px] ${i % 2 === 0 ? 'bg-fill-weaker/40' : ''}`}

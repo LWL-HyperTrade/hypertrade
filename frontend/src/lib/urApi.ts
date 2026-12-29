@@ -733,8 +733,7 @@ export async function fetchUrDepositQuote(
 // Backend role:
 //   GET  /api/ur/fx/info    : surface contract + token addresses, min amt
 //   POST /api/ur/fx/quote   : read-only on-chain quote (rate * spread)
-//   POST /api/ur/fx/record  : persist the user's broadcast tx hash into
-//                             ur_jobs (kind=fx) for history
+//   (POST /api/ur/fx/record was removed: clients could write invented history)
 //
 // We deliberately do NOT relay these txs (the contract debits/credits
 // `_msgSender()`, so the user MUST be the caller). MNT for gas comes from

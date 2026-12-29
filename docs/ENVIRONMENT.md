@@ -57,7 +57,10 @@ Optional everywhere: market-data keys, demo/testnet grants, AppsFlyer, Apple rev
 | `PRIVY_APP_ID` | Verify Privy JWTs (**required** — no hardcoded default) |
 | `PRIVY_APP_SECRET` | Server Privy API (wallet-ownership checks, wallet import, BuilderPad social verification — unset = tenant socials are dropped) |
 | `ARBITRUM_RPC_URL` | Bridge2 relayer + deposit scan |
-| `BRIDGE2_RELAYER_PRIVATE_KEY` | Hot wallet(s) for permit deposits (ETH-funded; comma-separated OK via `BRIDGE2_RELAYER_PRIVATE_KEYS`) |
+| `BRIDGE2_RELAYER_PRIVATE_KEY` | Hot wallet(s) for permit deposits (ETH-funded; comma-separated OK via `BRIDGE2_RELAYER_PRIVATE_KEYS`). Use a wallet that holds only gas money, **not** your `BUILDER_ADDRESS` / treasury |
+| `WALLET_TRANSFER_FEE_USDC` | Flat fee on withdrawals to external wallets, so senders cover the gas we pay. Default `0.10`, range `0`-`1`, `0` = free. Withdrawals that pay it are unlimited; free ones are capped at 10 per wallet per 24h. Clients read it from `GET /api/wallet/transfer-fee` |
+| `WALLET_TRANSFER_FEE_TREASURY` | Recipient of that fee. Unset → `BUILDER_ADDRESS` |
+| `WALLET_TRANSFER_ALLOW_LEGACY` | Default `1`: app versions from before the fee can still withdraw, uncharged. Set `0` once most users have updated; older versions are then asked to update |
 
 ### Builder (optional for demos; required for your own fees)
 
@@ -123,13 +126,15 @@ See [AI worker](#ai-worker-separate-railway) below and [AI_AGENTS.md](./AI_AGENT
 
 ### Neobank / UR banking (optional — Tier 3)
 
-See `backend/.env.example` and [BANKING_UR.md](./BANKING_UR.md). Core: `UR_ENV`, `UR_PARTNER_ID`, `UR_API_SIGNER_PRIVKEY_*`, `UR_RELAYER_PRIVKEYS_*`, Mantle + Arb Sepolia RPCs.
+**`UR_ENABLED`** (default off) opens the banking API. Without it every `/api/ur/*`, UR webhook and `/api/dev/*` route returns 404, whatever the app shows. Hiding the Bank tab alone does not close them.
+
+See `backend/.env.example` and [BANKING_UR.md](./BANKING_UR.md). Core: `UR_ENABLED=1`, `UR_ENV`, `UR_PARTNER_ID`, `UR_API_SIGNER_PRIVKEY_*`, `UR_RELAYER_PRIVKEYS_*`, Mantle + Arb Sepolia RPCs.
 
 ### Ops
 
 | Variable | Purpose |
 |----------|---------|
-| `APPLE_REVIEW_BYPASS` | `true` relaxes geo-fence for App Review |
+| `APPLE_REVIEW_BYPASS` | `true` switches the geo-fence off for everyone. Only for the days a store review runs (reviewers are often in the US) |
 | `ENVIRONMENT` | Non-`production` enables some dev-only behavior |
 
 ### BuilderPad tenants (optional)

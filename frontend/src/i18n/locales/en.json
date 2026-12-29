@@ -557,6 +557,9 @@
     "resetsIn": "Resets in {{hours}}h",
     "tryAgainLater": "Try again later.",
     "recipientReceives": "Recipient will receive: {{amount}} USDC",
+    "networkFee": "Network fee: {{fee}} USDC",
+    "feeUnavailable": "Couldn't load the network fee. Please try again.",
+    "feeChanged": "The network fee has changed. Please review and try again.",
     "withdraw": "Withdraw",
     "scanWalletAddress": "Scan Wallet Address",
     "positionQRCode": "Position the QR code within the frame",
@@ -1153,7 +1156,8 @@
     "arbiscanLinkCopied": "Arbiscan link copied",
     "copyArbiscanLink": "Copy Arbiscan link",
     "viewOnArbiscan": "View on Arbiscan",
-    "openArbiscanFailed": "Could not open Arbiscan"
+    "openArbiscanFailed": "Could not open Arbiscan",
+    "withdrawalFee": "Withdrawal network fee"
   },
   "notifications": {
     "title": "Notifications",
@@ -1290,7 +1294,7 @@
       },
       "withdrawToExternal": {
         "question": "Can I withdraw my USDC to external wallet like MetaMask or Binance?",
-        "answer": "Yes! Navigate to Profile → \"Settings\" → \"Withdraw USDC\". Enter the destination wallet address and the amount you want to withdraw. Withdrawals are processed on-chain and typically complete in 1-3 minutes."
+        "answer": "Yes! Navigate to Profile → \"Settings\" → \"Withdraw USDC\". Enter the destination wallet address and the amount you want to withdraw. Withdrawals are processed on-chain and typically complete in 1-3 minutes. A small network fee is taken out of the amount and shown before you confirm."
       },
       "whyMoveFunds": {
         "question": "Why do i need to move funds between wallet balance and trade balance?",
@@ -1551,7 +1555,7 @@
       "feeStructure": {
         "heading": "6. Fee Structure",
         "body": "You agree to pay applicable fees for using the Interface. Exact amounts are shown in the app before you confirm each transaction.",
-        "disclosure": "• Fees: HYPERTRADE does not add extra fees beyond what the Interface displays. Trading, bridge, deposit, and withdrawal costs are set by the applicable protocol or third-party providers (e.g., Hyperliquid, Fintech Provider). Optional Cash features follow the fintech provider's fee schedule — see the in-app Banking FAQ for a summary.",
+        "disclosure": "• Fees: HYPERTRADE does not add extra fees beyond what the Interface displays. Trading, bridge, deposit, and withdrawal costs are set by the applicable protocol or third-party providers (e.g., Hyperliquid, Fintech Provider). Optional Cash features follow the fintech provider's fee schedule — see the in-app Banking FAQ for a summary. HYPERTRADE charges a small flat network fee on withdrawals to external wallets, shown before you confirm.",
         "finalBody": "Funding rates on perpetual positions are determined by the protocol, not HYPERTRADE."
       },
       "tradingRisksLiquidation": {

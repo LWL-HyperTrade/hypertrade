@@ -47,6 +47,8 @@ const SeamlessSetupContext = createContext<SeamlessSetupContextValue>({
 export function SeamlessSetupProvider({ children }: { children: ReactNode }) {
   const isAuthenticated = useAppStore((s) => s.isAuthenticated);
   const tradingEnv = useAppStore((s) => s.tradingEnv);
+  // No point asking someone who can only withdraw to approve trading.
+  const withdrawOnly = useAppStore((s) => s.withdrawOnly);
   const { wallet: activeWallet, address: activeAddress, isEmbedded, isExternal, isReady: walletReady } =
     useActiveEthereumWallet();
   const tradingAddress = (activeAddress || '') as `0x${string}`;
@@ -129,6 +131,7 @@ export function SeamlessSetupProvider({ children }: { children: ReactNode }) {
 
   const showExternalSetup =
     isExternal &&
+    !withdrawOnly &&
     !!activeWallet &&
     !!tradingAddress &&
     // Once signing has started, keep showing even if walletReady / trading
@@ -160,7 +163,7 @@ export function SeamlessSetupProvider({ children }: { children: ReactNode }) {
     agentValidUntil: tradingState?.agentValidUntil ?? null,
     setupComplete,
     paused,
-    silentEnabled: isEmbedded,
+    silentEnabled: isEmbedded && !withdrawOnly,
     refetchTradingState,
     onSetupComplete: handleAutoSetupComplete,
   });

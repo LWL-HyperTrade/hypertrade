@@ -161,6 +161,8 @@ Job kinds in DB (`ur_db.py`): `deposit`, `withdraw`, `fx`, `payout`, `transfer`.
 
 ## Rollout stages / how to disable
 
+**Server switch first:** the backend serves banking only with `UR_ENABLED=1` (default off → `/api/ur/*` returns 404). The stages below only change what the app shows; a hidden Bank tab does not protect the API or the relayer.
+
 Builders use a **4-stage** UI path (full table in [FORKING.md](./FORKING.md) §3):
 
 | Stage | Switches | User-facing |
@@ -186,6 +188,7 @@ Leaving the code in the tree unused is fine for a trading-only fork.
 | Partner HTTP + env | `backend/ur_api.py` |
 | Supabase helpers | `backend/ur_db.py` |
 | Gas relayer | `backend/ur_relayer.py` |
+| What the relayer may sponsor | `backend/ur_call_guard.py` — if the app's Add Money or Convert calls change, change this too |
 | Chain IDs / contracts | `backend/ur_chain.py` |
 | Webhook crypto | `backend/ur_webhook_crypto.py` |
 | Routes | `backend/server.py` (`/ur/*`, webhook handlers) |

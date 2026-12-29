@@ -1226,6 +1226,27 @@ def encode_money_exchange_exact_in(
     )
 
 
+def encode_deposit_token_via_usdc(
+    *,
+    input_token: str,
+    output_token: str,
+    amount: int,
+    amount_out_minimum: int,
+) -> bytes:
+    """ABI-encode a call to Fiat24CryptoDeposit.depositTokenViaUsdc."""
+    w3 = Web3()  # encoder-only, no network needed
+    contract = w3.eth.contract(abi=FIAT24_DEPOSIT_ABI)
+    return contract.encode_abi(
+        "depositTokenViaUsdc",
+        args=[
+            Web3.to_checksum_address(input_token),
+            Web3.to_checksum_address(output_token),
+            int(amount),
+            int(amount_out_minimum),
+        ],
+    )
+
+
 def encode_erc20_approve(*, spender: str, amount: int) -> bytes:
     """ABI-encode an ERC-20 approve(spender, amount) call."""
     w3 = Web3()

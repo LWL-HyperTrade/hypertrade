@@ -558,6 +558,9 @@
     "resetsIn": "{{hours}} 小时后重置",
     "tryAgainLater": "请稍后再试",
     "recipientReceives": "实际到账：{{amount}} USDC",
+    "networkFee": "网络费：{{fee}} USDC",
+    "feeUnavailable": "无法加载网络费，请重试。",
+    "feeChanged": "网络费已变更，请确认后重试。",
     "withdraw": "立即提现",
     "scanWalletAddress": "扫描钱包地址",
     "positionQRCode": "将二维码放入框内",
@@ -1154,7 +1157,8 @@
     "arbiscanLinkCopied": "Arbiscan 链接已复制",
     "copyArbiscanLink": "复制 Arbiscan 链接",
     "viewOnArbiscan": "在 Arbiscan 中查看",
-    "openArbiscanFailed": "打开 Arbiscan 失败"
+    "openArbiscanFailed": "打开 Arbiscan 失败",
+    "withdrawalFee": "提现网络费"
   },
   "notifications": {
     "title": "通知",
@@ -1291,7 +1295,7 @@
       },
       "withdrawToExternal": {
         "question": "我可以提现至外部钱包（如 MetaMask 或交易所）吗？",
-        "answer": "可以。前往个人中心 -> “设置” -> “提现 USDC (外部地址)”。输入目标地址和金额即可。提现将在链上处理，通常在 2-4 分钟内到账。"
+        "answer": "可以。前往个人中心 -> “设置” -> “提现 USDC (外部地址)”。输入目标地址和金额即可。提现将在链上处理，通常在 2-4 分钟内到账。系统会从提现金额中扣除少量网络费，并在您确认前显示。"
       },
       "whyMoveFunds": {
         "question": "为什么我需要在“钱包余额”和“交易账户余额”之间划转资金？",
@@ -1552,7 +1556,7 @@
       "feeStructure": {
         "heading": "6. 费用结构",
         "body": "您同意支付使用本应用所产生的适用费用。具体金额会在您确认每笔交易前于应用内清晰展示。",
-        "disclosure": "• 费用：HYPERTRADE 不会在本应用显示范围之外额外收费。交易、跨链、充值与提现费用由相关协议或第三方服务商（如 Hyperliquid、MoonPay）设定。可选 Cash 功能适用金融科技服务商的费率表 — 概要见应用内银行 FAQ。",
+        "disclosure": "• 费用：HYPERTRADE 不会在本应用显示范围之外额外收费。交易、跨链、充值与提现费用由相关协议或第三方服务商（如 Hyperliquid、MoonPay）设定。可选 Cash 功能适用金融科技服务商的费率表 — 概要见应用内银行 FAQ。 提现至外部钱包时，HYPERTRADE 会收取少量固定网络费，并在您确认前显示。",
         "finalBody": "永续合约的资金费率由协议决定，而非 HYPERTRADE。"
       },
       "tradingRisksLiquidation": {

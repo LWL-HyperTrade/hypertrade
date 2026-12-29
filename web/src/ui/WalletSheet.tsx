@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAddress } from 'viem';
 import { decimalsTyped, formatTokenAmount, parseTokenAmount } from '../lib/amounts';
-import { depositWithPermit, fetchTransferLimit, listMyTenants } from '../lib/api';
+import { depositWithPermit, fetchTransferLimit, fetchWalletTransferFee, listMyTenants } from '../lib/api';
 import { ARBITRUM_CHAIN_ID, fetchArbUsdc, MIN_BRIDGE2_USDC, signBridge2Permit } from '../lib/arbUsdc';
 import { MIN_EXTERNAL_WITHDRAW_USDC, withdrawArbUsdcToExternal } from '../lib/arbWithdraw';
 import { useWebAuth } from '../lib/auth';
@@ -33,6 +33,8 @@ type Props = {
   hideRobinhood?: boolean;
   /** Drop the profile face chip (saves header space on creator mobile). */
   hideProfile?: boolean;
+  /** Blocked regions: money can leave, not come in. */
+  withdrawOnly?: boolean;
   /** Header chip balance. Defaults to the signed-in wallet. */
   hlAddress?: string | null;
 };
@@ -47,7 +49,7 @@ function parseAmount(raw: string): number | null {
   return amt;
 }
 
-export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: Props) {
+export function WalletSheet({ compact, hideRobinhood, hideProfile, withdrawOnly, hlAddress }: Props) {
   const {
     email,
     address,
@@ -67,7 +69,8 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
   const [qrOpen, setQrOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawDest, setWithdrawDest] = useState('');
-  const [direction, setDirection] = useState<'toTrade' | 'toWallet'>('toTrade');
+  const startDirection = withdrawOnly ? 'toWallet' : 'toTrade';
+  const [direction, setDirection] = useState<'toTrade' | 'toWallet'>(startDirection);
   const [amount, setAmount] = useState('');
   const [amountTouched, setAmountTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -77,7 +80,7 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
 
   const mineQ = useQuery({
     queryKey: ['my-tenants'],
-    enabled: authenticated,
+    enabled: authenticated && !withdrawOnly,
     queryFn: async () => {
       const token = await getAccessToken();
       if (!token) throw new Error('Sign in again');
@@ -121,9 +124,20 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
     queryFn: () => fetchClearinghouse(hlBalanceAddress!),
     refetchInterval: 8_000,
   });
+  const feeQ = useQuery({
+    queryKey: ['wallet-transfer-fee'],
+    enabled: open && withdrawOpen,
+    queryFn: fetchWalletTransferFee,
+    staleTime: 60_000,
+  });
+  /** null until known - withdrawing stays disabled so nobody pays an unseen fee. */
+  const externalFeeUsd =
+    feeQ.data === undefined ? null : Number(feeQ.data?.feeBaseUnits ?? '0') / 1e6;
+
+  // The daily cap only applies to free withdrawals; paying the fee lifts it.
   const limitQ = useQuery({
     queryKey: ['wallet-transfer-limit', bookAddress],
-    enabled: authenticated && !!bookAddress && open && withdrawOpen,
+    enabled: authenticated && !!bookAddress && open && withdrawOpen && externalFeeUsd === 0,
     queryFn: async () => {
       const token = await getAccessToken();
       if (!token) throw new Error('Sign in again');
@@ -132,19 +146,21 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
     staleTime: 15_000,
   });
 
+  const dailyLimitReached = externalFeeUsd === 0 && limitQ.data?.remaining === 0;
+
   useEffect(() => {
     if (!open) {
       setError(null);
       setOk(null);
       setTxHash(null);
       setAmountTouched(false);
-      setDirection('toTrade');
+      setDirection(startDirection);
       setQrOpen(false);
       setWithdrawOpen(false);
       setWithdrawDest('');
       setBusy(false);
     }
-  }, [open]);
+  }, [open, startDirection]);
 
   useEffect(() => {
     if (!open) return;
@@ -379,8 +395,13 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
       setError('Insufficient Arbitrum USDC');
       return;
     }
-    if (limitQ.data && limitQ.data.remaining === 0) {
+    if (dailyLimitReached) {
       setError('Daily withdraw limit reached. Try again later.');
+      return;
+    }
+    if (externalFeeUsd == null) {
+      void feeQ.refetch();
+      setError('Could not load the network fee. Please try again.');
       return;
     }
     setBusy(true);
@@ -393,10 +414,11 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
         user: bookAddress,
         destination: dest,
         amountUsdc: amount.trim(),
+        feeBaseUnits: feeQ.data?.feeBaseUnits,
         accessToken: token,
       });
       setTxHash(hash);
-      setOk(`Sent ${formatUsd(amt)} USDC on Arbitrum`);
+      setOk(`Sent ${formatUsd(amt - externalFeeUsd)} USDC on Arbitrum`);
       setAmount('');
       setWithdrawDest('');
       setAmountTouched(false);
@@ -406,7 +428,9 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
       if (isWalletUserRejectedRequest(e)) {
         setError('Wallet request was rejected.');
       } else {
-        setError(e instanceof Error ? e.message : 'Withdraw failed');
+        const msg = e instanceof Error ? e.message : 'Withdraw failed';
+        if (/network fee has changed/i.test(msg)) void feeQ.refetch();
+        setError(msg);
       }
     } finally {
       setBusy(false);
@@ -422,7 +446,8 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
       amt >= MIN_EXTERNAL_WITHDRAW_USDC &&
       amountUnits != null &&
       !overWallet &&
-      !(limitQ.data && limitQ.data.remaining === 0)
+      externalFeeUsd != null &&
+      !dailyLimitReached
     : toWallet
       ? !!bookAddress &&
         !busy &&
@@ -466,7 +491,7 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
         <button
           type="button"
           onClick={() => setOpen(true)}
-          aria-label="Trade balance and deposit"
+          aria-label={withdrawOnly ? 'Trade balance and withdraw' : 'Trade balance and deposit'}
           className={
             compact
               ? 'inline-flex h-8 items-center gap-1 rounded-lg bg-fill-weak px-2 text-[11px] font-bold leading-none tabular text-fg hover:bg-fill-hover sm:max-w-none sm:gap-1.5 sm:px-2.5 sm:text-[12px]'
@@ -586,7 +611,7 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
             <div className="mt-3 rounded-xl bg-fill-weaker px-3 py-2.5">
               <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.08em] text-fg-subtle">
                 <img src={arbIcon} alt="" className="h-3.5 w-3.5 rounded-full" />
-                <span>Deposit address · Arbitrum</span>
+                <span>{withdrawOnly ? 'Your address' : 'Deposit address'} · Arbitrum</span>
                 {bookAddress ? (
                   <a
                     href={`https://arbiscan.io/address/${bookAddress}`}
@@ -636,7 +661,7 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
               <Stat
                 label="Trade balance"
                 icon={<img src={usdcIcon} alt="" className="h-3.5 w-3.5" />}
-                sub="Ready to trade"
+                sub={withdrawOnly ? 'Transfer to wallet first' : 'Ready to trade'}
                 value={tradeQ.isLoading ? <InlineSkel className="h-4 w-16" /> : formatUsd(tradeQ.data?.accountValue ?? null)}
               />
             </div>
@@ -653,7 +678,13 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
                         : 'border-stroke-strong text-fg-muted hover:text-fg'
                     }`}
                     aria-pressed={!withdrawOpen && toWallet}
-                    title={toWallet ? 'Switch to deposit to trade balance' : 'Switch to deposit to wallet balance'}
+                    title={
+                      withdrawOnly
+                        ? 'Move trade balance to your wallet balance'
+                        : toWallet
+                          ? 'Switch to deposit to trade balance'
+                          : 'Switch to deposit to wallet balance'
+                    }
                     disabled={busy}
                     onClick={() => {
                       if (withdrawOpen) {
@@ -663,6 +694,7 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
                         setTxHash(null);
                         return;
                       }
+                      if (withdrawOnly) return;
                       setDirection((d) => (d === 'toTrade' ? 'toWallet' : 'toTrade'));
                       setAmountTouched(false);
                       setError(null);
@@ -766,19 +798,28 @@ export function WalletSheet({ compact, hideRobinhood, hideProfile, hlAddress }: 
             </button>
             <p className="mt-1.5 text-[11px] leading-4 text-fg-subtle">
               {withdrawOpen
-                ? `Gasless. Minimum is $${MIN_EXTERNAL_WITHDRAW_USDC}.`
+                ? externalFeeUsd == null
+                  ? feeQ.isError
+                    ? 'Could not load the network fee. Reopen this tab to try again.'
+                    : 'Loading network fee…'
+                  : `Network fee: ${externalFeeUsd > 0 ? `${feeQ.data?.feeUsdc} USDC` : 'Free'} — Minimum is ${MIN_EXTERNAL_WITHDRAW_USDC} USDC. No ETH needed.`
                 : toWallet
                   ? `Transfer fee: ${HL_WITHDRAW_FEE_USDC} USDC — Minimum is ${MIN_HL_WITHDRAW_USDC} USDC`
                   : `Transfer fee: Free — Minimum is ${MIN_BRIDGE2_USDC} USDC`}
             </p>
             {/*withdrawOpen && limitQ.data ? (
               <p className="mt-0.5 text-[11px] text-fg-muted">
-                {limitQ.data.remaining} of {limitQ.data.max} gasless sends left today
+                {limitQ.data.remaining} of {limitQ.data.max} sends left today
                 {limitQ.data.remaining === 0 && limitQ.data.resetInSeconds
                   ? ` · resets in ${Math.ceil(limitQ.data.resetInSeconds / 3600)}h`
                   : ''}
               </p>
             ) : null*/}
+            {withdrawOpen && externalFeeUsd != null && externalFeeUsd > 0 && amt != null && amt >= MIN_EXTERNAL_WITHDRAW_USDC ? (
+              <p className="mt-0.5 text-[11px] text-fg-muted">
+                Recipient gets {formatUsd(amt - externalFeeUsd)} USDC after the fee.
+              </p>
+            ) : null}
             {!withdrawOpen && toWallet && receiveUsd != null ? (
               <p className="mt-0.5 text-[11px] text-fg-muted">
                 You receive {formatUsd(receiveUsd)} on Arbitrum after the fee.

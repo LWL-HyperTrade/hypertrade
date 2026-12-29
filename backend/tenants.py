@@ -657,16 +657,34 @@ def normalize_slug(raw: str) -> str:
     return slug
 
 
+def is_hosted_logo_url(url: str) -> bool:
+    """True only for files written by POST /tenants/me/logo to our own bucket."""
+    prefix = logo_public_url(os.getenv("SUPABASE_URL") or "", "")
+    return (
+        prefix.startswith("https://")
+        and url.startswith(prefix)
+        and LOGO_PATH_RE.fullmatch(url[len(prefix):]) is not None
+    )
+
+
 def normalize_logo_url(raw: str) -> str:
+    """Logos must be uploaded to us, never linked from elsewhere.
+
+    Every visitor's browser loads this image from the public directory, so a
+    third-party URL hands its owner each visitor's IP address and browser.
+    """
     url = (raw or "").strip()
     if not url:
         return ""
-    if len(url) > 500:
-        raise TenantError("Logo URL is too long")
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.netloc:
-        raise TenantError("Logo URL must start with https://")
+    if not is_hosted_logo_url(url):
+        raise TenantError("Please upload your logo as an image (PNG, JPG or WebP)")
     return url
+
+
+def safe_logo_url(raw: Any) -> str:
+    """Logo for display. Blanks third-party URLs saved before the upload rule."""
+    url = str(raw or "").strip()
+    return url if url and is_hosted_logo_url(url) else ""
 
 
 # Hostname labels only — blocks javascript:, data:, IPs, userinfo tricks.
@@ -898,7 +916,7 @@ def creator_view(user_rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
             {
                 "slug": r.get("slug") or "",
                 "app_name": r.get("app_name") or "",
-                "logo_url": r.get("logo_url") or "",
+                "logo_url": safe_logo_url(r.get("logo_url")),
                 "coin_symbol": r.get("coin_symbol") or None,
                 "url": public_tenant_url(r.get("slug") or ""),
             }
@@ -927,7 +945,7 @@ def public_view(
         "slug": slug,
         "app_name": row.get("app_name"),
         "description": row.get("description") or "",
-        "logo_url": row.get("logo_url") or "",
+        "logo_url": safe_logo_url(row.get("logo_url")),
         "socials": {
             "twitter": str(socials.get("twitter") or ""),
             "telegram": str(socials.get("telegram") or ""),

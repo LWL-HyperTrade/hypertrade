@@ -382,6 +382,33 @@ export interface WalletTransferRequest {
   signature: string;
   intent_signature: string;
   signed_nonce?: number;  // nonce used when signing (for server-side validation)
+  /** Base units kept from `usd` as the network fee. Must match the v2 intent. */
+  fee?: string;
+}
+
+export interface WalletTransferFee {
+  /** USDC base units, decimal string */
+  feeBaseUnits: string;
+  /** Human amount, e.g. "0.10" */
+  feeUsdc: string;
+  /** Where the fee goes - lets history label it. */
+  treasury: string | null;
+}
+
+/**
+ * Network fee for withdrawing USDC to an external wallet.
+ * `null` = this backend predates the fee (withdraw with the v1 intent).
+ * Throws on any other failure: never guess what a user will be charged.
+ */
+export async function fetchWalletTransferFee(): Promise<WalletTransferFee | null> {
+  try {
+    const { data } = await api.get<WalletTransferFee>('/wallet/transfer-fee');
+    if (!/^\d+$/.test(data?.feeBaseUnits ?? '')) throw new Error('Invalid transfer fee');
+    return data;
+  } catch (err: unknown) {
+    if ((err as { response?: { status?: number } })?.response?.status === 404) return null;
+    throw err;
+  }
 }
 
 export interface PermitTxResponse {
@@ -402,7 +429,8 @@ export async function depositWithPermit(
 }
 
 /**
- * Submit a gasless wallet transfer with permit signature.
+ * Submit a wallet transfer with permit signature. The relayer pays the ETH gas;
+ * the user pays the flat USDC fee from `fetchWalletTransferFee`.
  * Requires Privy access token for authentication.
  */
 export async function transferWithPermit(
@@ -571,8 +599,12 @@ export async function fetchForexRates(): Promise<ForexRatesResponse> {
   return res.data;
 }
 
-// Geo-fence check
-export async function checkGeo(): Promise<{ allowed: boolean; country: string | null }> {
+// Geo-fence check. `withdrawals`: blocked here, but may still take funds out.
+export async function checkGeo(): Promise<{
+  allowed: boolean;
+  country: string | null;
+  withdrawals?: boolean;
+}> {
   const res = await api.get('/geo-check');
   return res.data;
 }

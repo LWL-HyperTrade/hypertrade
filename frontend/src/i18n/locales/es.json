@@ -558,6 +558,9 @@
     "resetsIn": "Se restablece en {{hours}}h",
     "tryAgainLater": "Intenta más tarde",
     "recipientReceives": "El destinatario recibirá: {{amount}} USDC",
+    "networkFee": "Comisión de red: {{fee}} USDC",
+    "feeUnavailable": "No se pudo cargar la comisión de red. Inténtalo de nuevo.",
+    "feeChanged": "La comisión de red ha cambiado. Revísala e inténtalo de nuevo.",
     "withdraw": "Retirar",
     "scanWalletAddress": "Escanear dirección",
     "positionQRCode": "Posiciona el código QR dentro del marco",
@@ -1154,7 +1157,8 @@
     "arbiscanLinkCopied": "Enlace Arbiscan copiado",
     "copyArbiscanLink": "Copiar enlace Arbiscan",
     "viewOnArbiscan": "Ver en Arbiscan",
-    "openArbiscanFailed": "Error al abrir Arbiscan"
+    "openArbiscanFailed": "Error al abrir Arbiscan",
+    "withdrawalFee": "Comisión de red por retiro"
   },
   "notifications": {
     "title": "Notificaciones",
@@ -1291,7 +1295,7 @@
       },
       "withdrawToExternal": {
         "question": "¿Puedo retirar mis USDC a una billetera externa como MetaMask o Binance?",
-        "answer": "¡Sí! Ve a Perfil → \"Configuración\" → \"Retirar USDC\". Ingresa la dirección de destino y el monto. Los retiros se procesan on-chain y suelen completarse en 2-4 minutos."
+        "answer": "¡Sí! Ve a Perfil → \"Configuración\" → \"Retirar USDC\". Ingresa la dirección de destino y el monto. Los retiros se procesan on-chain y suelen completarse en 2-4 minutos. Se descuenta del monto una pequeña comisión de red, que se muestra antes de confirmar."
       },
       "whyMoveFunds": {
         "question": "¿Por qué necesito mover fondos entre el saldo de la billetera y el de trading?",
@@ -1552,7 +1556,7 @@
       "feeStructure": {
         "heading": "6. Estructura de Comisiones",
         "body": "Usted acepta pagar las comisiones aplicables por usar la App. Los importes exactos se muestran en la aplicación antes de confirmar cada transacción.",
-        "disclosure": "• Comisiones: HYPERTRADE no añade comisiones extra más allá de lo que muestra la App. Los costes de trading, bridge, depósito y retiro los fijan el protocolo o proveedores externos (p. ej., Hyperliquid, MoonPay). Las funciones Cash opcionales siguen la tabla de tarifas del socio bancario — consulte la FAQ de Banca en la app para un resumen.",
+        "disclosure": "• Comisiones: HYPERTRADE no añade comisiones extra más allá de lo que muestra la App. Los costes de trading, bridge, depósito y retiro los fijan el protocolo o proveedores externos (p. ej., Hyperliquid, MoonPay). Las funciones Cash opcionales siguen la tabla de tarifas del socio bancario — consulte la FAQ de Banca en la app para un resumen. HYPERTRADE cobra una pequeña comisión de red fija por los retiros a billeteras externas, que se muestra antes de confirmar.",
         "finalBody": "Las tasas de financiación en posiciones perpetuas las determina el protocolo, no HYPERTRADE."
       },
       "tradingRisksLiquidation": {

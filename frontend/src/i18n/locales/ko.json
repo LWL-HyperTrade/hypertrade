@@ -558,6 +558,9 @@
     "resetsIn": "{{hours}}시간 후 초기화",
     "tryAgainLater": "나중에 다시 시도해 주세요",
     "recipientReceives": "수신자 수령 금액: {{amount}} USDC",
+    "networkFee": "네트워크 수수료: {{fee}} USDC",
+    "feeUnavailable": "네트워크 수수료를 불러오지 못했습니다. 다시 시도해 주세요.",
+    "feeChanged": "네트워크 수수료가 변경되었습니다. 확인 후 다시 시도해 주세요.",
     "withdraw": "출금",
     "scanWalletAddress": "지갑 주소 스캔",
     "positionQRCode": "프레임 안에 QR 코드를 배치하세요",
@@ -1194,7 +1197,8 @@
     "arbiscanLinkCopied": "Arbiscan 링크가 복사되었습니다",
     "copyArbiscanLink": "Arbiscan 링크 복사",
     "viewOnArbiscan": "Arbiscan에서 보기",
-    "openArbiscanFailed": "Arbiscan을 열 수 없습니다"
+    "openArbiscanFailed": "Arbiscan을 열 수 없습니다",
+    "withdrawalFee": "출금 네트워크 수수료"
   },
   "notifications": {
     "title": "알림",
@@ -1331,7 +1335,7 @@
       },
       "withdrawToExternal": {
         "question": "MetaMask나 업비트 같은 외부 지갑으로 출금할 수 있나요?",
-        "answer": "네, 프로필 → 설정 → 'USDC 출금'에서 가능합니다. 출금할 주소와 수량을 입력하면 온체인 프로세스를 거쳐 보통 2~4분 이내에 완료됩니다. (거래소 입금 시 해당 거래소가 Arbitrum 네트워크를 지원하는지 반드시 확인하세요.)"
+        "answer": "네, 프로필 → 설정 → 'USDC 출금'에서 가능합니다. 출금할 주소와 수량을 입력하면 온체인 프로세스를 거쳐 보통 2~4분 이내에 완료됩니다. (거래소 입금 시 해당 거래소가 Arbitrum 네트워크를 지원하는지 반드시 확인하세요.) 소액의 네트워크 수수료가 출금 금액에서 차감되며, 확인 전에 표시됩니다."
       },
       "whyMoveFunds": {
         "question": "지갑 잔액과 거래 잔액을 왜 따로 이동시켜야 하나요?",
@@ -1592,7 +1596,7 @@
       "feeStructure": {
         "heading": "6. 수수료 구조",
         "body": "귀하는 앱 이용에 따른 해당 수수료를 지불하는 데 동의합니다. 정확한 금액은 각 거래 확인 전에 앱에 표시됩니다.",
-        "disclosure": "• 수수료: HYPERTRADE는 앱에 표시된 범위를 넘어 추가 수수료를 받지 않습니다. 거래, 브리지, 입금, 출금 비용은 해당 프로토콜 또는 제3자 제공업체(예: Hyperliquid, MoonPay)가 정합니다. Cash 기능은 금융 파트너의 수수료표를 따릅니다 — 요약은 앱 내 뱅킹 FAQ를 참고하세요.",
+        "disclosure": "• 수수료: HYPERTRADE는 앱에 표시된 범위를 넘어 추가 수수료를 받지 않습니다. 거래, 브리지, 입금, 출금 비용은 해당 프로토콜 또는 제3자 제공업체(예: Hyperliquid, MoonPay)가 정합니다. Cash 기능은 금융 파트너의 수수료표를 따릅니다 — 요약은 앱 내 뱅킹 FAQ를 참고하세요. HYPERTRADE는 외부 지갑 출금 시 소액의 고정 네트워크 수수료를 부과하며, 확인 전에 표시합니다.",
         "finalBody": "무기한 포지션의 펀딩 비율은 HYPERTRADE가 아닌 프로토콜이 결정합니다."
       },
       "tradingRisksLiquidation": {

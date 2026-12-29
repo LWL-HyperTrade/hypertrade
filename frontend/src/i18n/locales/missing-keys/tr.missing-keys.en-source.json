@@ -87,7 +87,7 @@
   "termsPage.sections.feeStructure.deposits": "• Deposits: Free (third-party providers like Moonpay may charge their own fees)",
   "termsPage.sections.feeStructure.walletToTradeBalance": "• Wallet → Trade Balance: Free",
   "termsPage.sections.feeStructure.tradeToWalletBalance": "• Trade → Wallet Balance: Fixed 1 USDC",
-  "termsPage.sections.feeStructure.withdrawalsExternal": "• Withdrawals to External Wallets: Free",
+  "termsPage.sections.feeStructure.withdrawalsExternal": "• Withdrawals to External Wallets: Small network fee, shown before you confirm",
   "termsPage.sections.feeStructure.finalBody": "All fees are non-refundable. Funding rates (periodic payments between long and short traders) are determined by the protocol, not HYPERTRADE.",
   "termsPage.sections.tradingRisksLiquidation.heading": "7. Trading Risks & Liquidation",
   "termsPage.sections.tradingRisksLiquidation.highRiskActivity": "• High-Risk Activity: Leveraged futures trading is highly speculative and can result in total loss of your margin.",

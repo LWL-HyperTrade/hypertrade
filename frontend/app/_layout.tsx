@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Platform, LogBox, View, Text, StyleSheet } from 'react-native';
+import { Platform, LogBox } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
@@ -15,7 +15,6 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import type { Chain } from 'viem';
 import { arbitrum, arbitrumSepolia } from 'viem/chains';
 import Constants from 'expo-constants';
-import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../src/theme/colors';
 import { Analytics } from '../src/lib/analytics';
 import '../src/i18n'; 
@@ -42,6 +41,7 @@ import { useAppStore } from '../src/store/appStore';
 import CustomSplashScreen from '../assets/splash/CustomSplashScreen';
 import { ApiCounterOverlay } from '../src/components/ApiCounterOverlay';
 import { BottomNavBar } from '../src/components/BottomNavBar';
+import { RegionBlockedView, WithdrawOnlyGate } from '../src/components/WithdrawOnlyGate';
 import { ClaimBannerRoot } from '../src/components/ClaimTradingCreditBanner';
 import { IncomingFundsBanner } from '../src/components/IncomingFundsBanner';
 import { AppUpdateBanner } from '../src/components/AppUpdateBanner';
@@ -255,6 +255,7 @@ function AppContent() {
       <IncomingFundsBanner />
       <AppUpdateBanner />
       <BottomNavBar />
+      <WithdrawOnlyGate />
       {/*{__DEV__ && <ApiCounterOverlay />}*/}
     </TenantProvider>
   );
@@ -288,57 +289,23 @@ function WebLayout() {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Geo-fence: block restricted regions
-// ---------------------------------------------------------------------------
-
-function GeoBlockedScreen() {
-  return (
-    <View style={geoStyles.container}>
-      <StatusBar style="light" backgroundColor={colors.background.primary} />
-      <Ionicons name="globe-outline" size={64} color={colors.text.secondary} style={{ marginBottom: 20 }} />
-      <Text style={geoStyles.title}>Region Not Supported</Text>
-      <Text style={geoStyles.subtitle}>
-        This app is not available in your region due to regulatory restrictions.
-      </Text>
-    </View>
-  );
-}
-
-const geoStyles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 32,
-  },
-  title: {
-    color: colors.text.primary,
-    fontSize: 22,
-    fontWeight: '700',
-    marginBottom: 12,
-    textAlign: 'center',
-  },
-  subtitle: {
-    color: colors.text.secondary,
-    fontSize: 15,
-    lineHeight: 22,
-    textAlign: 'center',
-  },
-});
-
 // Native layout - uses REAL Privy authentication
 function NativeLayout() {
   const [isSplashDone, setIsSplashDone] = useState(false);
   const [isI18nReady, setIsI18nReady] = useState(false);
   const [geoBlocked, setGeoBlocked] = useState(false);
+  const [geoCanWithdraw, setGeoCanWithdraw] = useState(false);
+  const withdrawOnly = useAppStore((s) => s.withdrawOnly);
   const nativeSplashHidden = useRef(false);
 
   // Geo-fence: check region once on cold start (non-blocking – if it fails, allow)
   useEffect(() => {
     checkGeo()
-      .then((r) => { if (!r.allowed) setGeoBlocked(true); })
+      .then((r) => {
+        if (r.allowed) return;
+        setGeoCanWithdraw(r.withdrawals === true);
+        setGeoBlocked(true);
+      })
       .catch(() => { /* allow on failure */ });
   }, []);
 
@@ -405,8 +372,15 @@ function NativeLayout() {
   }
 
   // Block restricted regions after splash
-  if (geoBlocked) {
-    return <GeoBlockedScreen />;
+  if (geoBlocked && !withdrawOnly) {
+    return (
+      <>
+        <StatusBar style="light" backgroundColor={colors.background.primary} />
+        <RegionBlockedView
+          onWithdraw={geoCanWithdraw ? useAppStore.getState().enterWithdrawOnly : undefined}
+        />
+      </>
+    );
   }
 
   if (!PRIVY_APP_ID || !PRIVY_CLIENT_ID) {

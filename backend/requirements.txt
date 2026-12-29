@@ -26,6 +26,7 @@ aiohttp>=3.14.4
 httpx==0.28.1
 websockets==15.0.1
 web3==7.14.0
+maxminddb>=2.6.0
 yfinance>=0.2.40
 google-genai>=1.0.0
 supabase>=2.12.0
