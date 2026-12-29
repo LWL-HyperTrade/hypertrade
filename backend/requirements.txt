@@ -32,5 +32,5 @@ google-genai>=1.0.0
 supabase>=2.12.0
 exponent_server_sdk>=2.1.1
 reportlab>=4.2.5
-Pillow>=12.2.0
+Pillow>=13.0.0
 pyhpke>=0.6.4

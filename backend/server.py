@@ -27,6 +27,7 @@ import hashlib
 import hmac
 import secrets
 from web3 import Web3
+from web3.providers.base import BaseProvider
 from web3.exceptions import ContractLogicError, TransactionNotFound
 import jwt
 from jwt import PyJWKClient
@@ -513,6 +514,12 @@ BUILDERPAD_ACTIVATION_TREASURY = (
 )
 
 # Bridge2 (Arbitrum) configuration for gasless deposits (permit + relayer)
+# Off for every Web3 client in this process. With CCIP Read (EIP-3668) on, a
+# contract can answer a call with a URL and web3.py fetches it from this server.
+# Our contract addresses are all fixed, so nothing needs it. Keep it off if you
+# add a feature that calls a contract address typed in by a user.
+BaseProvider.global_ccip_read_enabled = False
+
 ARBITRUM_USDC_ADDRESS = os.getenv("ARBITRUM_USDC_ADDRESS", "0xaf88d065e77c8cC2239327C5EDb3A432268e5831")
 BRIDGE2_ADDRESS = os.getenv("HL_BRIDGE2_ADDRESS", "0x2df1c51e09aecf9cacb7bc98cb1742757f163df7")
 BRIDGE2_MIN_DEPOSIT_USDC = 5  # per HL docs
