@@ -1,7 +1,10 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Query, Header, Body, BackgroundTasks
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
+import re
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
@@ -2988,6 +2991,27 @@ async def health():
         "service": "hypertrade-api",
         "geo_block": "bypassed" if _APPLE_REVIEW_BYPASS else "on" if geo_block.is_active() else "off",
     }
+
+
+_URL_REST = re.compile(r"\b((?:https?|wss?)://)(?:[^\s/@'\"]*@)?([^\s/?#'\"]+)[^\s'\"]*", re.I)
+_URL_PATH = re.compile(r"(with url:\s*)\S+", re.I)
+
+
+def _hide_urls(value: Any) -> Any:
+    """Cut every URL in an error down to its host.
+
+    Failed calls to an RPC or data provider quote the full URL in the exception,
+    and those URLs carry our API key.
+    """
+    if not isinstance(value, str):
+        return value
+    return _URL_PATH.sub(r"\1[hidden]", _URL_REST.sub(r"\1\2", value))
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _http_error_without_urls(request: Request, exc: StarletteHTTPException):
+    exc.detail = _hide_urls(exc.detail)
+    return await http_exception_handler(request, exc)
 
 
 def _parse_semver(v: Optional[str]) -> tuple:
@@ -14055,7 +14079,7 @@ def _serialise_job(job: Dict[str, Any]) -> Dict[str, Any]:
         "dest_tx_hash": job.get("dest_tx_hash"),
         "ur_event_id": job.get("ur_event_id"),
         "error_code": job.get("error_code"),
-        "error_message": job.get("error_message"),
+        "error_message": _hide_urls(job.get("error_message")),
         "created_at": job.get("created_at"),
         "updated_at": job.get("updated_at"),
         "completed_at": job.get("completed_at"),
@@ -14795,7 +14819,7 @@ async def ur_deposit_execute_7702(
         latest = await asyncio.to_thread(ur_db.get_job, supabase, job["id"])
         return {
             "job": _serialise_job(latest or job),
-            "dispatch_error": str(exc),
+            "dispatch_error": _hide_urls(str(exc)),
         }
     except Exception as exc:  # noqa: BLE001
         logger.exception("UR 7702 deposit dispatch crashed for job %s", job["id"])
@@ -15363,7 +15387,7 @@ async def ur_withdraw_execute(
         latest = await asyncio.to_thread(ur_db.get_job, supabase, job["id"])
         return {
             "job": _serialise_job(latest or job),
-            "dispatch_error": str(exc),
+            "dispatch_error": _hide_urls(str(exc)),
         }
     except Exception as exc:  # noqa: BLE001
         logger.exception("UR withdraw submit crashed for job %s", job["id"])
@@ -15530,7 +15554,7 @@ async def ur_withdraw_selftest(
         trace["txHash"] = (submit.get("result") or {}).get("txHash")
         return trace
     except ur_api.URError as exc:
-        trace["error"] = str(exc)
+        trace["error"] = _hide_urls(str(exc))
         trace["ur_code"] = exc.ur_code
         return trace
 
@@ -16255,7 +16279,7 @@ async def ur_payout_execute(
             error_code="ur_submit_failed", error_message=str(exc),
         )
         latest = await asyncio.to_thread(ur_db.get_job, supabase, job["id"])
-        return {"job": _serialise_job(latest or job), "dispatch_error": str(exc)}
+        return {"job": _serialise_job(latest or job), "dispatch_error": _hide_urls(str(exc))}
     except Exception as exc:  # noqa: BLE001
         logger.exception("UR payout submit crashed for job %s", job["id"])
         await asyncio.to_thread(
@@ -16437,7 +16461,7 @@ async def ur_transfer_execute(
             error_code="ur_submit_failed", error_message=str(exc),
         )
         latest = await asyncio.to_thread(ur_db.get_job, supabase, job["id"])
-        return {"job": _serialise_job(latest or job), "dispatch_error": str(exc)}
+        return {"job": _serialise_job(latest or job), "dispatch_error": _hide_urls(str(exc))}
     except Exception as exc:  # noqa: BLE001
         logger.exception("UR transfer submit crashed for job %s", job["id"])
         await asyncio.to_thread(
@@ -19195,7 +19219,7 @@ async def ur_fx_execute_7702(
         latest = await asyncio.to_thread(ur_db.get_job, supabase, job["id"])
         return {
             "job": _serialise_job(latest or job),
-            "dispatch_error": str(exc),
+            "dispatch_error": _hide_urls(str(exc)),
         }
     except Exception as exc:  # noqa: BLE001
         logger.exception("UR 7702 FX dispatch crashed for job %s", job["id"])
