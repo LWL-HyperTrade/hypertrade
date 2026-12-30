@@ -1,73 +1,24 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { fetchTenantByHost } from './api';
-import { isPadTenantHost, padSlugFromHost, TENANT_BASE_DOMAIN, TENANT_PUBLIC_ORIGIN } from './config';
+import { padSlugFromHost } from './config';
 
+/** Creator-owned domains never get here: main.tsx forwards them (see customHost.ts). */
 export type BrandedHostState =
   | { kind: 'platform' }
-  | { kind: 'loading'; host: string }
-  | { kind: 'pad'; slug: string; host: string }
-  | { kind: 'custom'; slug: string; host: string }
-  | { kind: 'unknown'; host: string };
+  | { kind: 'pad'; slug: string; host: string };
 
-const PLATFORM_HOSTS = new Set([
-  'localhost',
-  '127.0.0.1',
-  TENANT_BASE_DOMAIN,
-  `www.${TENANT_BASE_DOMAIN}`,
-  'hypertrade.exchange',
-  'www.hypertrade.exchange',
-  'app.hypertrade.exchange',
-  'ai.hypertrade.exchange',
-]);
-
-export function isPlatformHost(host: string): boolean {
-  const h = (host || '').toLowerCase();
-  if (!h || PLATFORM_HOSTS.has(h)) return true;
-  if (h.endsWith('.vercel.app') || h.endsWith('.localhost')) return true;
-  try {
-    const pub = new URL(TENANT_PUBLIC_ORIGIN).hostname.toLowerCase();
-    if (h === pub) return true;
-  } catch {
-    /* ignore */
-  }
-  return false;
-}
-
-export function isTenantSkin(state: BrandedHostState): state is { kind: 'pad' | 'custom'; slug: string; host: string } {
-  return state.kind === 'pad' || state.kind === 'custom';
-}
-
-/** Creator chrome / routes: known tenant hosts, plus custom domains still resolving. */
-export function isCreatorHost(state: BrandedHostState): boolean {
-  return state.kind === 'pad' || state.kind === 'custom' || state.kind === 'loading';
+/** Creator chrome / routes: `{slug}.builderpad.xyz`. */
+export function isTenantSkin(state: BrandedHostState): state is { kind: 'pad'; slug: string; host: string } {
+  return state.kind === 'pad';
 }
 
 const BrandedHostContext = createContext<BrandedHostState>({ kind: 'platform' });
 
 export function BrandedHostProvider({ children }: { children: ReactNode }) {
-  const host = typeof window === 'undefined' ? '' : window.location.hostname.toLowerCase();
-  const platform = !host || isPlatformHost(host);
-  const padSlug = platform ? null : padSlugFromHost(host);
-  const q = useQuery({
-    queryKey: ['tenant-by-host', host],
-    enabled: !platform && !padSlug,
-    queryFn: () => fetchTenantByHost(host),
-    retry: false,
-    staleTime: 60_000,
-  });
-  const value: BrandedHostState = platform
-    ? { kind: 'platform' }
-    : padSlug
-      ? { kind: 'pad', slug: padSlug, host }
-      : q.isLoading
-        ? { kind: 'loading', host }
-        : q.data?.slug
-          ? isPadTenantHost(host)
-            ? { kind: 'pad', slug: q.data.slug, host }
-            : { kind: 'custom', slug: q.data.slug, host }
-          : { kind: 'unknown', host };
+  const slug = typeof window === 'undefined' ? null : padSlugFromHost();
+  const value: BrandedHostState = slug
+    ? { kind: 'pad', slug, host: window.location.hostname.toLowerCase() }
+    : { kind: 'platform' };
   return <BrandedHostContext.Provider value={value}>{children}</BrandedHostContext.Provider>;
 }
 
@@ -84,7 +35,7 @@ export function useTenantSlug(): string {
 
 export function useTenantPaths() {
   const branded = useBrandedHost();
-  const on = isCreatorHost(branded);
+  const on = isTenantSkin(branded);
   return {
     home: (slug: string) => (on ? '/' : `/t/${slug}`),
     trade: (slug: string, coin: string) =>

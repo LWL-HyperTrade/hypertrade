@@ -72,19 +72,8 @@ function DropSessionOnUserChange() {
 
 function AppRoutes() {
   const branded = useBrandedHost();
-  if (branded.kind === 'unknown') {
-    return (
-      <div className="flex min-h-dvh flex-col items-center justify-center bg-sunken px-6 text-center">
-        <h1 className="display text-3xl">This address is not connected yet</h1>
-        <p className="mt-2 max-w-sm text-sm text-fg-muted">
-          If you just added DNS records, wait a few minutes and refresh.
-        </p>
-      </div>
-    );
-  }
-  if (branded.kind === 'pad' || branded.kind === 'custom' || branded.kind === 'loading') {
+  if (branded.kind === 'pad') {
     // Creator site: one landing page + desk + legal. Console pages live on the apex.
-    // `loading` is custom-domain DNS lookup — paint creator chrome + skeletons, not a blank "Loading…".
     return (
       <Routes>
         <Route element={<Shell />}>

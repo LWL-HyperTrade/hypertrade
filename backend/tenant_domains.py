@@ -1,8 +1,11 @@
 """Creator-owned custom domains for activated BuilderPad apps.
 
 Preview (shared HyperTrade `b`) cannot attach a host. Canonical public URL is
-`https://{slug}.builderpad.xyz`. The Vite SPA on Vercel serves the hostname;
-FastAPI maps host → slug. Local/dev still uses `/t/{slug}`.
+`https://{slug}.builderpad.xyz`. Local/dev still uses `/t/{slug}`.
+
+A creator-owned host only **forwards** there. The creator controls its DNS and can
+point it at their own page at any time, so login and trading must never run on it,
+and it must never be a Privy allowed origin or a CORS origin.
 
 Creators add two DNS records at their registrar (GoDaddy / Namecheap / …):
   TXT   `_builderpad.{host}` → token
@@ -10,15 +13,13 @@ Creators add two DNS records at their registrar (GoDaddy / Namecheap / …):
 
 HTTPS is Let's Encrypt on that Vercel project (Pro). Do not tell them to buy a cert.
 `{slug}.builderpad.xyz` is covered by Privy origin `https://*.builderpad.xyz`.
-Creator-owned hosts must still be added in the Privy dashboard (no public API).
 """
 from __future__ import annotations
 
 import os
 import re
 import secrets
-import time
-from typing import Any, Dict, Iterable, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 
 import httpx
@@ -56,9 +57,6 @@ _PLATFORM_SUFFIXES = (
     ".hypertrade.exchange",
 )
 
-_verified_hosts: Set[str] = set()
-_verified_hosts_at = 0.0
-_VERIFIED_TTL = 60.0
 
 
 class AssignDomainRequest(BaseModel):
@@ -141,29 +139,6 @@ def domain_owner_view(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return rec
 
 
-def remember_verified_host(host: str) -> None:
-    if host:
-        _verified_hosts.add(host.lower())
-
-
-def forget_verified_host(host: str) -> None:
-    _verified_hosts.discard((host or "").lower())
-
-
-def replace_verified_hosts(hosts: Iterable[str]) -> None:
-    global _verified_hosts, _verified_hosts_at
-    _verified_hosts = {h.lower() for h in hosts if h}
-    _verified_hosts_at = time.monotonic()
-
-
-def cached_verified_hosts() -> Set[str]:
-    return set(_verified_hosts)
-
-
-def verified_hosts_stale() -> bool:
-    return (time.monotonic() - _verified_hosts_at) >= _VERIFIED_TTL
-
-
 def origin_host(origin: str) -> str:
     try:
         return (urlparse(origin).hostname or "").lower()
@@ -207,13 +182,6 @@ def origin_is_platform_wildcard(origin: str) -> bool:
         return False
     label = host[: -len(suffix)]
     return bool(label) and "." not in label
-
-
-def origin_is_verified_custom(origin: str) -> bool:
-    if not (origin or "").lower().startswith("https://"):
-        return False
-    host = origin_host(origin)
-    return bool(host) and host in _verified_hosts
 
 
 def _strip_txt(data: str) -> str:

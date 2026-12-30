@@ -16,7 +16,7 @@ const YEAR = new Date().getFullYear();
 type Anchor = { id: 'home' | 'app' | 'token'; label: string };
 
 /**
- * Creator-branded chrome for `{slug}.builderpad.xyz` and custom CNAMEs.
+ * Creator-branded chrome for `{slug}.builderpad.xyz`.
  * One-page landing: Home · App · Token scroll to sections. Login stays top-right.
  * No BuilderPad sidebar, search, or byline — this is the creator's site.
  */

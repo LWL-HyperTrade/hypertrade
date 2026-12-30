@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWebAuth } from '../lib/auth';
 import { assignTenantDomain, removeTenantDomain, verifyTenantDomain } from '../lib/api';
+import { tenantPublicUrl } from '../lib/config';
 import type { TenantPublic } from '../lib/tenants';
 import { IconCheck, IconClose, IconCopy, IconGlobe } from './icons';
 
@@ -37,6 +38,7 @@ function CustomDomainDialog({ tenant, onClose }: { tenant: TenantPublic; onClose
   const qc = useQueryClient();
   const [view, setView] = useState(tenant);
   const domain = view.domain;
+  const publicHost = tenantPublicUrl(tenant.slug).replace('https://', '');
   const [host, setHost] = useState(domain?.host ?? '');
   const [busy, setBusy] = useState<'save' | 'check' | 'remove' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +97,7 @@ function CustomDomainDialog({ tenant, onClose }: { tenant: TenantPublic; onClose
       {domain?.verified ? (
         <>
           <p className="text-[13px] leading-5 text-fg-muted">
-            Fans can use this address. The BuilderPad link still works.
+            Fans can use this address. It opens your app at {publicHost}, where they log in and trade.
           </p>
           <a
             href={`https://${domain.host}`}
@@ -155,7 +157,7 @@ function CustomDomainDialog({ tenant, onClose }: { tenant: TenantPublic; onClose
       ) : (
         <form onSubmit={save}>
           <p className="text-[13px] leading-5 text-fg-muted">
-            Use a name for a domain you own — trade, app, anything. Say you own mydomain.com, you can use trade.mydomain.com, app.mydomain.com, etc.
+            Use a name for a domain you own — trade, app, anything. Say you own mydomain.com, you can use trade.mydomain.com, app.mydomain.com, etc. It forwards fans to {publicHost}.
           </p>
           <label className="mt-3 block text-[11px] font-extrabold uppercase tracking-[0.08em] text-fg-subtle">
             Address

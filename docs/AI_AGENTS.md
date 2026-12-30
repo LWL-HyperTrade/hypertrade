@@ -135,6 +135,8 @@ Under `/api` (Privy auth unless noted):
 
 - `POST/GET /ai-agents` (`GET` omits `mode=resident` unless `?include_resident=true` — those live on BuilderPad, not the phone list)
 - `POST /ai-agents/{id}/activate|pause|stop|revoke|dry-run`
+  - **Stop / pause** apply at once, even mid-cycle: the worker re-reads the status before each open or close. Open positions stay with the user, with their exchange stop-loss / take-profit.
+  - **Revoke** is final. The encrypted agent key is deleted, and a revoked or draft agent cannot be stopped back into use.
 - `GET /ai-agents/stats`, `/ai-agents/positions`
 - `GET /ai-agents/{id}/decisions`, `/ai-agents/{id}/runs`
 

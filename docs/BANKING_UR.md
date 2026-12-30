@@ -97,7 +97,7 @@ From `backend/ur_api.py`, `ur_relayer.py`, `ur_chain.py`, `server.py`:
 | `UR_RELAYER_PRIVKEY_TESTNET` or `UR_RELAYER_PRIVKEYS_TESTNET` (comma-separated) | Gas sponsors on testnet |
 | `UR_RELAYER_PRIVKEY_MAINNET` or `UR_RELAYER_PRIVKEYS_MAINNET` | Gas sponsors on mainnet |
 | `MANTLE_SEPOLIA_RPC_URL` / `MANTLE_MAINNET_RPC_URL` (or `MANTLE_RPC_URL`) | Mantle RPCs for chain ops |
-| `UR_WEBHOOK_VERIFY` | Default on (`1`); set `0` only for local debugging |
+| `UR_WEBHOOK_VERIFY` | Default on (`1`); set `0` only for local debugging. With `UR_ENV=mainnet`, `0` blocks all banking routes (503) |
 | `UR_WEBHOOK_SIGNERS` | Optional extra allowed webhook signer addresses (comma-separated) |
 
 OpenAPI bases (hardcoded defaults in `ur_api.py`):
@@ -156,6 +156,15 @@ Job kinds in DB (`ur_db.py`): `deposit`, `withdraw`, `fx`, `payout`, `transfer`.
 - Wallet USDC + Hyperliquid trading remain non-custodial UI over user keys (Privy).
 - UR fiat tokens and IBAN/card rails are **partner-regulated**; KYC gates banking features.
 - `ur_links.chain_status` / `kyc_current_step` are **analytics mirrors only** — authorization uses live UR API responses, not those columns.
+
+---
+
+## Before going live
+
+- With `UR_ENV=mainnet` the backend answers 503 on every banking route while `UR_WEBHOOK_VERIFY=0` or `PRIVY_APP_SECRET` is missing. The log names the setting.
+- Leave `ENABLE_UR_TEST_WALLET_IMPORT`, `UR_ALLOW_MANUAL_LINK` and `UR_ENABLE_ONRAMP_SELFTEST` unset.
+- If UR does not answer a payout, transfer or cash-out clearly, the job gets `error_code=outcome_unknown` and the same payment is refused for 10 minutes, because a retry could pay twice. Check it with UR before you refund or resend.
+- Test payouts, transfers, cards and webhooks with small real amounts, and get an independent security review of the banking flows.
 
 ---
 

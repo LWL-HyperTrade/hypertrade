@@ -41,7 +41,7 @@ Not in this tree: TTS, auto-posting to X, per-visitor chat with the resident, re
 ```text
 ai_agents.mode                CHECK now allows 'resident'
 tenants.persona   jsonb       { display_name, tone[], catchphrases[], show_hour_utc, bio_voice }
-tenants.avatar    jsonb       { kind: 'preset', preset_id, poster_url } — kind=vrm is rejected until the upload sanitizer exists
+tenants.avatar    jsonb       { kind: 'preset', preset_id, poster_url } — poster_url is one of our own preset images; kind=vrm is rejected until the upload sanitizer exists
 tenant_residents  (tenant_id, agent_id UNIQUE, created_at)   -- deny-all RLS
 ai_agent_voice    (id, agent_id, tenant_id, run_id, channel, mood, text, refs jsonb, created_at)
 ```
@@ -91,7 +91,8 @@ Tenant side (`backend/server.py`, helpers in `backend/tenant_residents.py`):
    settle path joins `(wallet, oid)` to `userFills.builderFee` exactly as for desk orders.
 
 Cloids keep the `HTAI` prefix (positions, showcase, and `frontend` rely on it). Fee
-attribution is `(wallet, oid)`, never the cloid, so the prefix does not matter.
+attribution is `(wallet, oid)`. The cloid match applies only to browser-reported orders (`BP`
+tag), so the `HTAI` prefix does not matter here.
 
 Voice (Phase 1) runs after `executeAgentMonitoring` returns: a deterministic mixer picks
 a channel (or silence) from the decision types + calendar + sticky board; a cheap model

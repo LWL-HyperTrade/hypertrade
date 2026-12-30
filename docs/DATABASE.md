@@ -18,7 +18,7 @@ backend/supabase_schema.sql
 
 Covers: relayer locks, worker leadership, rewards/referrals, push + price alerts, Bridge2 deposit scan, demo funding, onboarding, market-data caches, RPCs used by the FastAPI backend.
 
-Existing projects that already ran this file: apply `backend/migrations/rewards_volume_sync_watermarks.sql` (Dedicated-sub volume cursors on `user_rewards`) and `backend/migrations/user_notification_preferences_push_enabled.sql` (Profile master push toggle).
+Existing projects that already ran this file: apply `backend/migrations/rewards_volume_sync_watermarks.sql` (Dedicated-sub volume cursors on `user_rewards`) and `backend/migrations/user_notification_preferences_push_enabled.sql` (Profile master push toggle). Also apply `backend/migrations/core_tables_rls.sql`, which locks the backend-only tables against the public key.
 
 ### 2. AI agents (optional — Tier 2)
 
@@ -32,8 +32,9 @@ Apply **in this order** (later files are additive `ALTER`s / functions):
 | 4 | `backend/migrations/ai_agents_v4_risk_profile_column.sql` — generated `risk_profile` |
 | 5 | `backend/migrations/ai_agents_health_column.sql` — `ai_agents.health` |
 | 6 | `backend/migrations/ai_agents_activate_under_cap.sql` — `activate_ai_agent_under_cap()` RPC |
-| 7 | `backend/migrations/ai_agents_close_reason_labels.sql` — comments only |
-| 8 | `backend/migrations/ai_signal_snapshots.sql` — `ai_signal_snapshots` (per-cycle flags/score/book + back-filled forward returns; calibration data, no trade-path reads). Optional: worker logs a warning and continues if absent, or set `SIGNAL_SNAPSHOTS_ENABLED=0` |
+| 7 | `backend/migrations/ai_agents_activate_service_role_only.sql` — blocks `anon` / `authenticated` from calling that RPC |
+| 8 | `backend/migrations/ai_agents_close_reason_labels.sql` — comments only |
+| 9 | `backend/migrations/ai_signal_snapshots.sql` — `ai_signal_snapshots` (per-cycle flags/score/book + back-filled forward returns; calibration data, no trade-path reads). Optional: worker logs a warning and continues if absent, or set `SIGNAL_SNAPSHOTS_ENABLED=0` |
 
 Skip this entire block if you are not shipping AI agents.
 
@@ -154,8 +155,8 @@ DDL: `backend/migrations/app_version_policy_v1.sql`.
 | `tenant_builder_fee_history` | Append-only builder fee changes after publish. Public on tenant cards. Identity (name/logo/bio/socials/catalog) is frozen. Apply `builderpad_tenant_fee_history.sql` |
 | `tenant_residents` · `ai_agent_voice` | **Residents** ([RESIDENTS.md](./RESIDENTS.md)): agents (`ai_agents.mode='resident'`, HD 2 EOA) that live on an app; the worker puts that app's builder code on their orders and writes `tenant_order_attributions`. `tenants.persona` / `avatar` jsonb = character; `tenant_builder_wallets.resident_wallet` = HD 2. `ai_agent_voice` = commentary lines (Phase 1). Apply `builderpad_tenant_residents.sql` after the AI tables |
 | `tenant_pledge_history` | Append-only buyback / burn pledge changes after publish. `buyback_pct` = % of builder-fee take; `burn_pct` = % of that buyback (both 0–100, independent). Not Pons on-chain buyback. Public on tenant cards. Apply `builderpad_tenant_pledge.sql` + `builderpad_pledge_burn_of_buyback.sql` |
-| `tenants.custom_domain` | Creator-owned hostname (Activate only). TXT token + `custom_domain_verified_at`. Apply `builderpad_tenant_custom_domain.sql` |
-| `tenant_order_attributions` | `(wallet, cloid)` / `(wallet, oid)` for orders this client placed. Snapshots `builder_address`. Place-time `notional_usd`, `est_builder_fee_usd` (`tenths/100000`), `side`, `reduce_only`. After fill join: `filled_notional_usd`, `settled_builder_fee_usd` from HL `userFills.builderFee` on `(wallet, oid)` — never cloid alone. Apply `builderpad_tenant_order_est_fee.sql` + `builderpad_tenant_order_reduce_only.sql` + `builderpad_tenant_order_settlement.sql` |
+| `tenants.custom_domain` | Creator-owned hostname that forwards to the app's slug address (Activate only). TXT token + `custom_domain_verified_at`. Apply `builderpad_tenant_custom_domain.sql` |
+| `tenant_order_attributions` | `(wallet, cloid)` / `(wallet, oid)` for orders this client placed. Snapshots `builder_address`. Place-time `notional_usd`, `est_builder_fee_usd` (`tenths/100000`), `side`, `reduce_only`. After fill join: `filled_notional_usd`, `settled_builder_fee_usd` from HL `userFills.builderFee` on `(wallet, oid)`; browser-reported orders also need the fill's cloid to match. Apply `builderpad_tenant_order_est_fee.sql` + `builderpad_tenant_order_reduce_only.sql` + `builderpad_tenant_order_settlement.sql` |
 
 DDL: `backend/migrations/builderpad_tenants_v1.sql`. Helpers: `backend/tenants.py`. API: `/api/tenants*`. Do not attribute volume by cloid prefix alone.
 

@@ -569,6 +569,7 @@ export class HlAgentExecutionAdapter {
   /** Builder code on every order: the resident's app, else the house builder. */
   private readonly builder: BuilderCode;
   private readonly attribution: ResidentAttribution | null;
+  private readonly isActive: () => Promise<boolean | null>;
 
   constructor(args: {
     agentPrivateKey: Hex;
@@ -579,6 +580,8 @@ export class HlAgentExecutionAdapter {
     builder?: BuilderCode;
     /** When set, accepted orders are written to tenant_order_attributions. */
     attribution?: ResidentAttribution | null;
+    /** Live agent status; null = unknown. Checked right before every order. */
+    isActive: () => Promise<boolean | null>;
   }) {
     this.masterAddress = args.masterAddress;
     this.subaccount = args.subaccountAddress ?? null;
@@ -588,6 +591,7 @@ export class HlAgentExecutionAdapter {
       f: config.builderFeeTenthsBps,
     };
     this.attribution = args.attribution ?? null;
+    this.isActive = args.isActive;
     this.allowedSymbols = new Set(args.agentConfig.symbols.map((s) => s.toUpperCase()));
     this.tradedDexes = [
       ...new Set(
@@ -951,6 +955,10 @@ export class HlAgentExecutionAdapter {
     this.assertSymbolAllowed(params.symbol);
     const leverage = Math.max(1, Math.min(params.leverage, this.agentConfig.leverage_cap));
     await this.assertCapitalBudget(params.sizeUsd, ctx.trackedNotionalUsd);
+    // New risk needs a confirmed "active": an unreadable status also refuses.
+    if ((await this.isActive()) !== true) {
+      return { ok: false, detail: 'agent is no longer active' };
+    }
 
     const meta = await getAssetMeta(params.symbol);
     const cappedLeverage = Math.min(leverage, meta.maxLeverage);
@@ -1305,6 +1313,10 @@ export class HlAgentExecutionAdapter {
    */
   async closePosition(symbol: string, fraction = 1): Promise<AdapterResult> {
     this.assertSymbolAllowed(symbol);
+    // Stopped agents leave positions to the user. An unreadable status still exits.
+    if ((await this.isActive()) === false) {
+      return { ok: false, detail: 'agent is no longer active' };
+    }
     const clamped = Math.min(1, Math.max(0.01, fraction));
     const attempts = clamped >= 0.999 ? 4 : 2; // full exits get more retries
     let lastDetail = 'close failed';

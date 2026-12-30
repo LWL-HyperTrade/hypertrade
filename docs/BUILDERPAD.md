@@ -26,7 +26,7 @@ Do not reopen these without a product reason. They exist because of HL constrain
 | 100 USDC is **theirs**, per **builder address** | HL anti-sybil. Withdrawable if they quit. HyperTrade never custodies it. `MAX_TENANTS_PER_USER = 10`. Preview (shared HyperTrade `b`) is **`MAX_PREVIEW_LIVE_PER_USER = 1`** until Activate |
 | **$5 Activate fee**, once per builder | Separate from the 100. Gasless USDC permit to `BUILDERPAD_ACTIVATION_TREASURY` (default `BUILDER_ADDRESS`). Skip Activate = still free preview |
 | Order `b` is `tenants.builder_address` from the **server** | Never a client paste. Web desk only. HyperTrade Expo always pins HyperTrade and does not run BuilderPad |
-| Attribute as **`(wallet, cloid)` or `(wallet, oid)`**. Never cloid alone | Prefix `0x4250` (`BP`) + sha256(tenant id)[0:8] + random. Must not collide with AI `0x48544149` (`HTAI`). Official cash is HL `userFills.builderFee` on **`(wallet, oid)`** |
+| Attribute as **`(wallet, cloid)` or `(wallet, oid)`**. Never cloid alone | Prefix `0x4250` (`BP`) + sha256(tenant id)[0:8] + random. Must not collide with AI `0x48544149` (`HTAI`). Official cash is HL `userFills.builderFee` on **`(wallet, oid)`**, and the fill must carry the same cloid as the reported order, so trades made elsewhere cannot be claimed |
 | Same Privy App ID as HyperTrade (shared infra). Do **not** set an Expo client ID on web | The web app does not read `VITE_PRIVY_CLIENT_ID` |
 | **BuilderPad is web only** | Vite `web/` at builderpad.xyz. Not in the HyperTrade Expo binary — no console, no tenant skin, no HD 1 on the phone |
 | **One wizard, one go** | Create is three chapters in one session: **App → Activate → Coin**. Identity is filled once. The creator should feel they are about to earn from **perps builder fees and the token** together |
@@ -50,9 +50,9 @@ Status as of this doc. Live test tenant: slug `test-app` (catalog + fee already 
 | Builder | Preview = platform `BUILDER_ADDRESS`. Live = HD 1 after ready + **Activate**. Copy says **Collecting fees** only after `live=own` and a settled fill |
 | Public volume / earned | Directory / creator / home / My apps totals show `max(desk, HL lifetime)`. Volume and earned come from `referral.builderRewards` (fee total; volume = fee / rate). Attached only when `tenants.builder_address` is that creator’s claimed wallet — preview apps on shared HyperTrade `b` stay at 0 unless they imported that address. **Several live apps on one builder address** (an activated creator’s 2nd+ app): HL only knows the address, so the lifetime figure is **apportioned by each app’s desk-attributed `filled_notional_usd`** (`_builder_shares_by_tenant`); a new app with no fills shows 0, not its siblings’ history; all-zero → oldest app carries it. `hl_builder.share` / `shared_builder_apps` expose the split. Order count is desk-only (HL does not publish a builder order count on `referral`; fill CSVs are not publicly fetchable from this stack) |
 | Fee | Creator sets 0–10 bps (0–100 tenths). The wizard rolls the **$1B-volume take** right next to the bps chips (volume toggle $100M / $1B / $10B) |
-| Catalog | Wizard shows **Perps / Spot** selected and **Predictions soon**. Create still writes the full HyperTrade universe. Name / bio / socials / markets stay frozen after publish; **logo** may change. **Builder fee** can change; each change is append-only and shown on cards |
+| Catalog | Wizard shows **Perps / Spot** selected and **Predictions soon**. Create still writes the full HyperTrade universe. Name / bio / socials / markets stay frozen after publish, also while archived; **logo** may change. **Builder fee** can change; each change is append-only and shown on cards |
 | Socials | **Connect-only.** X, TikTok, Instagram, YouTube (Google), Twitch (`custom:twitch`), Discord, Telegram via Privy. Server re-verifies against `/v1/users/{id}`; no `PRIVY_APP_SECRET` → handles dropped. Website is free text, labelled *not verified* |
-| Twitch overlay | After publish. Connecting Twitch on the account links `socials.twitch` and turns the desk overlay **on** (My Projects toggle can still opt out). Handle stays Privy-verified — they cannot paste someone else’s channel. No Twitch connected → **Connect Twitch first**. Editable after publish (not identity). Desk: collapsed LIVE/Offline chip, draggable; expand loads the Twitch iframe (`parent` = current hostname, so custom domains work). Helix live check needs `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET` |
+| Twitch overlay | After publish. Connecting Twitch on the account links `socials.twitch` and turns the desk overlay **on** (My Projects toggle can still opt out). Handle stays Privy-verified — they cannot paste someone else’s channel. No Twitch connected → **Connect Twitch first**. Editable after publish (not identity). Desk: collapsed LIVE/Offline chip, draggable; expand loads the Twitch iframe (`parent` = current hostname). Helix live check needs `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET` |
 | Wizard | App → Activate (optional) → Token. **Next: Activate** writes a `status=draft` tenant (one per user): slug reserved, not on the directory. Tab close after the $105 still resumes from My Apps. Publishing **live** (preview app or with a token) **clears the wizard** — `/create` starts empty; token-later is My apps. `sessionStorage` is a same-tab cache only. Word is **app**, never “desk”. **Preview cap:** one live app on shared HyperTrade `b`; Activate lifts it to 10. Create wizard also sets **buyback %** of the builder-fee take and **burn %** of that buyback (each 0–100 independently; e.g. 70% buyback then 50% of that burned). Same trust model as the fee: editable after publish, append-only history |
 | **Token (Pons v2)** | **Wired.** Robinhood Chain `4663` (viem `robinhood`), HD 0 signs. Quote chips = ETH + Robinhood stock tokens the factory approves **live** (`GET /api/tenants/pons/quotes`; today NVDA, TSLA, AAPL, MSFT, AMZN, GOOGL, META, SPY, HOOD, COIN, MSTR, AMD, NFLX, PLTR, GME, AMC, SPCX, USDG). Dev buy in quote units → `launchAndBuy` (one tx, front-run proof); else `launchToken`. Dev buy shows **Available** quote balance + **Max** and a live `≈ tokens · % of supply` estimate (same math as `minTokensOut`). `expectedEconomics` pinned right before send, fresh `salt`, `launchFee()` as value. Advanced = `creatorTaxBps` (chips trimmed to live `maxCreatorTaxBps()`), buyback (default **off**), fee recipient (defaults HD 0 — router rejects zero), **team wallets** (snipe-tax exemptions, max 32; launcher + fee recipient auto-exempt). Gates: `canLaunch(HD0)` **and** funding — `useLaunchFunding` mutes the launch button (“Add ETH to launch”) until HD 0 holds launch fee + gas reserve (+ native dev buy; ERC-20 quotes also need the dev-buy balance); “Publish app without token” stays available. Publish still creates the app when the gate is closed or the tx fails. After confirm → `POST /api/tenants/{slug}/coin` → backend re-reads `getLaunchedToken` (`exists`, `deployer == owner_wallet`) → `coin_*` columns. My apps: claim (`claim` / `claimToken`) + unswept curve fees (phase 0) or hook `pendingFees` / `pendingCreatorTax` (phase 2); **Launch token** later for apps without one. Token **Buyback Yes/No** is on-chain (`setBuybackEnabled` from the fee recipient; Robinhood ETH gas). Directory / creator cards are one identity (shared logo, name, `$SYMBOL`, CA on its own row, socials beside the name). Two rows: app (volume, earned, builder fee) then token (mcap, holders, tax). Curve tokens get a graduation bar (`realQuoteReserve` / threshold). Age is `coin.launched_at`. Creator page token card shows **Dexscreener Paid / Pending / Not paid** from the free key-less `api.dexscreener.com/orders/v1/robinhood/{token}` (approved `tokenProfile` = paid; same signal launchpads badge as “DEX paid”), linked to the token page; on-curve stats (`pons-activity`) are keyed on token+curve only and use `keepPreviousData` so the block never blanks on refetch. Creator page `/t/{slug}`: right sidebar is **Visit app** (perps terminal) stacked over an in-app **curve buy/sell** ticket (docs quote math + `buy` / `sell`; 1% slippage; HD 0). Graduated launches point at Dexscreener — Uniswap v4 ticket is later. We do **not** scrape ponsfamily.com |
 | **Creator identity** | Login-level, derived at read time (no table). `tenants.creator = { key, handle, kind, apps[] }` on directory + single reads: `key` = `sha256(privy_user_id)[:10]` (opaque, public), `handle` = first verified social by X → Telegram → Twitch → YouTube → TikTok → Instagram → Discord across *any* of the login’s live apps, `apps` = all live apps (oldest first). **No verified social → `creator: null`** and nothing is shown: unverified creators stay anonymous by design. UI hints only when 2+ live apps: card byline `by @handle · N apps` → `/explore?creator=key` (filter chip, dismissible); creator page **More from @handle** strip of the other apps; **Top creators** collapses a creator’s apps into one row (summed volume/orders, best app as face, links to the filtered Explore). Wallets and UUIDs are never used as identity |
@@ -81,23 +81,23 @@ Register **`/tenants/me/*` before** `/tenants/{slug}`.
 | POST | `/api/tenants/me/wallets/live` | `{ "live": "own" }` or `{ "live": "preview" }`. `own` requires the $5 fee recorded + HL ready |
 | POST | `/api/tenants/me/wallets/activate` | Auth. `{ fee?, deposit? }` USDC permits. Fee spender = assigned relayer, destination pinned to treasury. Deposit spender = Bridge2. Sign both first; retry omits whichever already landed |
 | POST | `/api/tenants/me/logo` | Auth upload. PNG/JPG/WebP, 2 MB. Magic-byte sniff + Pillow → public `tenant-logos` WebP (OrbCast avatar sanitizer) |
-| GET | `/api/tenants/pons/quotes` | ETH + curated Robinhood stock tokens (`api.robinhood.com/rhj/assets`, `PONS_QUOTE_SYMBOLS` in `pons.py`) that pass `approvedPairTokens` + `pairTokenEconomics`. Process-global until that list / factory changes (`?refresh=true` to rebuild) |
+| GET | `/api/tenants/pons/quotes` | ETH + curated Robinhood stock tokens (`api.robinhood.com/rhj/assets`, `PONS_QUOTE_SYMBOLS` in `pons.py`) that pass `approvedPairTokens` + `pairTokenEconomics`. Process-global until that list / factory changes (`?refresh=true` to rebuild, at most once a minute) |
 | POST | `/api/tenants/{slug}/coin` | Owner. `{ token, tx_hash, chain_id, launch_config_id, symbol, dev_buy_quote, owner_wallet? }`. Re-reads factory `getLaunchedToken`; 400 if `deployer != owner_wallet`, 503 if RPC down. 409 if a coin exists. If the row has no `owner_wallet` (saved before Privy's wallet resolved) it is backfilled from `owner_wallet` in the body or the registered `trade_wallet`, after a Privy ownership check |
 | POST | `/api/tenants/{slug}/coin/refresh` | Owner. Re-reads factory into `coin_buyback_enabled` / fee recipient after an on-chain `setBuybackEnabled` |
 | POST | `/api/tenants` | Create. `status=draft` upserts the one unpublished wizard (slug reserved). Default `live`. Own `b` when pair `status == active` |
-| DELETE | `/api/tenants/{slug}` | Owner. Draft only — discards the unpublished wizard and frees the handle. Live apps archive instead. Socials stay on the Privy login |
-| PATCH | `/api/tenants/{slug}` | Owner. Draft may change slug / `wizard_draft`. `status=live` publishes (clears wizard_draft, sets own `b` if activated). Live may change logo, fee, pledges, and `stream.twitch` (not name/bio/socials/catalog). `owner_wallet` may be set / repaired (ownership-checked, never the builder wallet) until a coin is attached — the wizard sends it on every save |
+| DELETE | `/api/tenants/{slug}` | Owner. Draft only — discards the unpublished wizard and frees the handle. Live apps archive instead, and the owner can restore them. Socials stay on the Privy login |
+| PATCH | `/api/tenants/{slug}` | Owner. Draft may change slug / `wizard_draft`. `status=live` publishes (clears wizard_draft, sets own `b` if activated). Live may change logo, fee, pledges, and `stream.twitch` (not name/bio/socials/catalog; archiving does not unlock those). `owner_wallet` may be set / repaired (ownership-checked, never the builder wallet) until a coin is attached — the wizard sends it on every save |
 | GET | `/api/tenants/{slug}/stream` | Public. Live/offline for the desk overlay. Channel comes from the tenant row, never the query string |
 | POST / DELETE | `/api/tenants/{slug}/residents[/{agent_id}]` · GET `/api/tenants/{slug}/resident` · POST `/api/tenants/me/wallets/resident` | **Residents** — AI agents living on an app, HD 2 resident wallet, public character + book. Spec: [RESIDENTS.md](./RESIDENTS.md) |
 | GET | `/api/tenants` | Owner list + desk attribution + optional `hl_builder` |
 | GET | `/api/tenants/directory` | Public launchpad feed (live apps + desk attribution + `hl_builder`) |
-| GET | `/api/tenants/by-host` | Public. `?host=` → live app with a verified custom domain |
+| GET | `/api/tenants/by-host` | Public, any origin. `?host=` → `{ slug, url }` of the live app a verified custom domain forwards to |
 | POST | `/api/tenants/{slug}/domain` | Owner + **Activate**. `{ host }`. Subdomain only (`trade.` / `app.` / `www.` — not the bare domain). Returns TXT + CNAME to copy |
 | POST | `/api/tenants/{slug}/domain/verify` | Owner. Checks TXT `_builderpad.{host}` and CNAME → Vercel, then attaches the host to the Vite project |
 | DELETE | `/api/tenants/{slug}/domain` | Owner. Disconnects the hostname |
 | GET | `/api/tenants/{slug}` | Public tenant (includes `builder_address` + `hl_builder` when claimed) |
-| POST | `/api/tenants/{slug}/orders` | Attribution. Snapshots `builder_address` from the **tenant row**. Best-effort settle after insert |
-| GET / POST | `/api/tenants/{slug}/orders` · `/orders/settle` | Owner fill refresh. Join `userFills` / `userFillsByTime` on **`(wallet, oid)`** |
+| POST | `/api/tenants/{slug}/orders` | Attribution. Snapshots `builder_address` from the **tenant row**. Best-effort settle after insert (at most 10 wallets a minute per replica; the rest settle on a later call) |
+| GET / POST | `/api/tenants/{slug}/orders` · `/orders/settle` | Owner fill refresh. Join `userFills` / `userFillsByTime` on **`(wallet, oid)`** + matching cloid |
 
 Helpers: `backend/tenants.py` — `builder_ready`, `perp_equity_from_clearinghouse`, `is_standard_builder_mode`, `aggregate_user_fills_by_oid`, `settlement_patch`, `normalize_builder_address`. Threshold: `BUILDER_ACTIVATION_USDC = 100`.
 
@@ -114,7 +114,7 @@ The first write-up was “shared HyperTrade builder, paste nothing, ship a skin.
 | Create extra wallet with `walletIndex: 1` | **`createAdditional: true` only** |
 | Silent setup = same three HL steps as mobile (incl. `approveBuilderFee`) | Silent setup on HD 0 is **agent + unified only**. `approveBuilderFee` runs on **first order** for that app’s `b` (else auto-setup would approve HyperTrade on an own-builder desk) |
 | Order `b` pinned like mobile | Dead idea. BuilderPad web uses `tenant.builder_address`. HyperTrade Expo never runs tenant orders |
-| Attribute by cloid prefix / `builder_fills` | Prefix is a tag only. Official fee is `userFills.builderFee` on `(wallet, oid)` |
+| Attribute by cloid prefix / `builder_fills` | Official fee is `userFills.builderFee` on `(wallet, oid)`. The cloid only confirms the fill belongs to that order |
 | MetaMask / injected as the **session trader** | Rejected. MetaMask may be the **builder** (`source=imported`) if it is Standard. Session `address` stays HD 0. Create still rejects `owner_wallet == builder_wallet` |
 | Auto-downgrade if they drop under 100 | No. Status stays `funded` / `active`. They can fail a later `live=own` re-check |
 | Pick markets in the wizard (≤80) | Every HyperTrade market on day one. Editing the list is a later screen |
@@ -172,13 +172,14 @@ Deny-all RLS (service role only). See [DATABASE.md](./DATABASE.md).
 |------|------|
 | `backend/tenants.py` | Validation, reserved slugs, cloid, settlement, wallet helpers, `coin_view`, stream overlay |
 | `backend/twitch_helix.py` | App-token Helix `GET /streams` for the desk LIVE chip. Optional; unset env → `live: null` |
-| `backend/tenant_domains.py` | Custom domain host + TXT/CNAME + Vercel attach. Preview apps refused |
+| `backend/tenant_domains.py` | Custom domain host + TXT/CNAME + Vercel attach (forward only). Preview apps refused |
 | `backend/pons.py` | Pons v2 reads: Robinhood registry → curated quotes → factory approval; `verify_launch` |
 | `web/src/lib/pons/` | `chain.ts` (viem `robinhood`, doc addresses), `abi.ts` (verbatim doc ABIs, including hook `pendingFees`), `reads.ts` (curve + hook unswept fees, `poolIdForLaunch`), `launch.ts` (`launchToken` / `launchAndBuy`, initial-buy quote math, claim), `market.ts` (Dexscreener + curve quotes for cards), `trade.ts` (live `quoteBuy` / `quoteSell`, curve `buy` / `sell`) |
 | `web/src/ui/CoinTermsFields.tsx` · `CoinLaunch.tsx` · `CoinFeesCard.tsx` · `LaunchCoinLater.tsx` · `CreatorAppCard.tsx` · `TokenTradeCard.tsx` · `CreatorPage.tsx` | Token chapter fields, runner (never re-sends a confirmed launch), claim card, launch-later, Home / My Apps identity card, creator-page curve ticket |
 | `backend/server.py` | `/api/tenants*` (after `/builder-config`; `me/wallets*` before `{slug}`) |
 | `web/src/lib/embeddedWallets.ts` · `auth.tsx` · `useEnsureBuilderWallets.ts` | HD 0 vs HD 1 vs imported MetaMask + console provision |
 | `web/src/ui/BuilderActivateCard.tsx` | One **Activate** CTA: builder `switchChain(42161)` + Privy `signTypedData({ address })` for $5 fee then Bridge2. Auto `live=own` after credit. “Collecting fees” only after live fills |
+| `web/src/lib/customHost.ts` + `web/src/ui/CustomHostForward.tsx` | Forward a creator-owned domain to `{slug}.builderpad.xyz` before the app loads |
 | `web/src/ui/CustomDomainCard.tsx` | My Projects: TXT + CNAME copy + How it works. Activate-only |
 | `web/src/ui/StreamDeskCard.tsx` · `web/src/ui/terminal/StreamDock.tsx` | Twitch overlay toggle (My Projects) + draggable LIVE chip on the desk |
 | `backend/tenant_residents.py` · `web/src/ui/resident/` · `web/src/lib/residents.ts` · `web/src/lib/hlTrade/resident.ts` · `workers/ai-agent/src/lib/tenantBuilder.ts` | **Residents**: AI agents on an app — HD 2 wallet, VRM stage, My Apps card, worker builder-code + attribution hooks. [RESIDENTS.md](./RESIDENTS.md) |
@@ -210,7 +211,7 @@ Privy dashboard: add `http://localhost:5173` (and the deploy host) to **allowed 
 
 Desk agent name is **`HyperTrade Web`** so it does not replace the mobile agent `HyperTrade` (HL nonces-and-api-wallets). Click the signed-in email for the **trade** wallet + trade Bridge2. Fund the builder from Activate / My apps only. Existing builders: login with that MetaMask — we mint HD 0 for the desk and skip HD 1.
 
-### Creator site (`{slug}.builderpad.xyz`, custom CNAMEs, local `/t/{slug}`)
+### Creator site (`{slug}.builderpad.xyz`, local `/t/{slug}`)
 
 `web/src/ui/CreatorShell.tsx` + `CreatorPage.tsx`. One landing page, creator-branded: their logo/name top-left, **Home · App · Token** scroll anchors, **Launch App** + login top-right. No BuilderPad sidebar, search, or byline. Footer = `© year {app_name} · Trading involves risk…` + Home / Terms / Privacy. `/terms` and `/privacy` on a creator host render with the creator's app name (`LegalPages.tsx`, operator stays LWL LLC). Sections keep the same five data points per row (App: Earned, Volume, Builder Fee, Buybacks, Burn · Token: Earned, Market cap, Trade fee, Buybacks, Creator Tax). Token sparkline is real: curve `CurveBuy/CurveSell` logs, or GeckoTerminal hourly closes once a pool exists. Hero uses `banner-top.webp`, then a slow muted partner-logo ticker, the App card `app-banner.webp`.
 
@@ -268,7 +269,7 @@ Env for the fork is **not** `web/.env`. Three different Robinhood RPC vars — s
 - First real launch on a test app (ours, after the swap); confirm `CurveBuy.tokensOut` vs our quote, then the claim path once a fill lands
 - Privy socials in the dashboard, cancel open orders
 - Basel Grotesk `woff2` files in `web/public/fonts/` (licensed; until then Inter)
-- Production smoke: `{slug}.builderpad.xyz` landing + desk, custom CNAME (Activate only), wallet sheets, Google login
+- Production smoke: `{slug}.builderpad.xyz` landing + desk, custom domain forwards (Activate only), wallet sheets, Google login
 
 #### Pons — still out of scope
 
@@ -286,7 +287,7 @@ CTO / takeovers, migrations, buyback-vault release UI, Uniswap v4 swap ticket, i
 
 Preview apps **cannot** attach a domain. Activate (`live=own`) first.
 
-One Vite SPA on Vercel (Pro) + one FastAPI. Hostname → `GET /api/tenants/by-host`. Canonical public URL is `https://{slug}.builderpad.xyz`. Apex `/t/{slug}` redirects there. Localhost and `*.vercel.app` still use `/t/{slug}`. Do **not** deploy a Vercel project per creator.
+One Vite SPA on Vercel (Pro) + one FastAPI. Canonical public URL is `https://{slug}.builderpad.xyz`. Apex `/t/{slug}` redirects there. Localhost and `*.vercel.app` still use `/t/{slug}`. Do **not** deploy a Vercel project per creator.
 
 **Platform subdomain** (every live app, no extra DNS from the creator):
 
@@ -294,13 +295,15 @@ One Vite SPA on Vercel (Pro) + one FastAPI. Hostname → `GET /api/tenants/by-ho
 2. DNS: apex + www as Vercel documents, plus a `*` CNAME to `cname.vercel-dns.com`.
 3. Privy allowed origins: `https://builderpad.xyz`, `https://www.builderpad.xyz`, and `https://*.builderpad.xyz`. That covers every `{slug}` without a dashboard edit per app.
 
-**Creator-owned subdomain** (`trade.theirbrand.com`, Activate only):
+**Creator-owned subdomain** (`trade.theirbrand.com`, Activate only). It **forwards** to `https://{slug}.builderpad.xyz` with the same path. No approval step: it works as soon as DNS checks out.
 
 1. My Projects → enter the address.
 2. Copy **TXT** (`_builderpad.{host}` = token) and **CNAME** (host → `cname.vercel-dns.com`, override with `BUILDERPAD_VERCEL_CNAME`).
 3. They paste both in Advanced DNS at GoDaddy / Namecheap / etc. How it works is on that card.
 4. Check DNS. Backend looks up TXT + CNAME, then `POST` the hostname onto the Vite Vercel project (`BUILDERPAD_VERCEL_*`). HTTPS is Let’s Encrypt on that project — they do not buy a cert.
-5. Add `https://{host}` to **Privy allowed origins** (dashboard; no public API). Same App ID. Fans may need to sign in again on the new origin.
+5. Done. `web/src/main.tsx` sees a host that is not ours, asks `GET /api/tenants/by-host` and forwards. No login, wallet or trading code runs on that domain.
+
+> **Never add a creator's domain to Privy allowed origins or to CORS.** The creator controls its DNS, so they can show a clean app today and point the domain at their own page later. If login ran there, that page could read users' sessions and trading keys and move their funds. An approval or a re-check does not help, because they can switch at any time. When it only forwards, a swapped page has nothing to steal.
 
 Apex (`yourdomain.com` with no name in front) is not v1.
 

@@ -595,8 +595,33 @@ CREATE TRIGGER update_system_alert_price_snapshots_updated_at
     FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
 -- =============================================================================
--- 4. Row Level Security (client-facing tables only)
+-- 4. Row Level Security
 -- =============================================================================
+-- Backend-only tables: RLS on with no policies, so nobody can read or write them
+-- with the project's public key. The backend uses the service role, which is
+-- not affected.
+ALTER TABLE relayer_lock ENABLE ROW LEVEL SECURITY;
+ALTER TABLE worker_leader ENABLE ROW LEVEL SECURITY;
+ALTER TABLE used_signatures ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_rewards ENABLE ROW LEVEL SECURITY;
+ALTER TABLE point_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE referrals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pending_trade_syncs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE system_alerts_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE system_alert_price_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE transfer_rate_limits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE deposit_scan_cursor ENABLE ROW LEVEL SECURITY;
+ALTER TABLE deposit_notifications_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE demo_funding ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_onboarding ENABLE ROW LEVEL SECURITY;
+ALTER TABLE earnings_cache ENABLE ROW LEVEL SECURITY;
+ALTER TABLE crypto_metadata ENABLE ROW LEVEL SECURITY;
+ALTER TABLE stock_fundamentals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE asset_descriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE news_cache ENABLE ROW LEVEL SECURITY;
+ALTER TABLE forex_rates_cache ENABLE ROW LEVEL SECURITY;
+
+-- Tables with per-user policies
 ALTER TABLE push_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE price_alerts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alert_history ENABLE ROW LEVEL SECURITY;

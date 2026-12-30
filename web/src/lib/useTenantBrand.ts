@@ -24,7 +24,7 @@ export function useCreatorSlug(): { slug: string; home: string } {
 }
 
 /**
- * Public tenant for the creator host (`{slug}.builderpad.xyz` / custom CNAME).
+ * Public tenant for the creator host (`{slug}.builderpad.xyz`).
  * Light, unauthenticated read shared by the header, footer, legal pages and login.
  * `undefined` on the console host.
  */

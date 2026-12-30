@@ -78,6 +78,7 @@ import { config, effectiveDryRun, resolveRiskPerTradePct } from './config.js';
 import { liquidityTier } from './hl/liquidityTier.js';
 import { getSupabase } from './lib/supabase.js';
 import {
+  isAgentActive,
   closePositionRow,
   getLastSymbolClose,
   isRecentClose,
@@ -568,6 +569,7 @@ export async function executeAgentMonitoring(ctx: MonitorContext): Promise<Monit
     attribution: residentTenant
       ? { tenant: residentTenant, privyUserId: agent.privy_user_id }
       : null,
+    isActive: () => isAgentActive(agent.id),
   });
 
   let actionsExecuted = 0;

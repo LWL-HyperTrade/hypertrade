@@ -137,13 +137,6 @@ export async function fetchTenantStream(slug: string): Promise<TenantStreamStatu
   return request(`/tenants/${encodeURIComponent(slug)}/stream`);
 }
 
-export async function fetchTenantByHost(host: string): Promise<TenantPublic> {
-  const data = await request<{ tenant: TenantPublic }>(
-    `/tenants/by-host?host=${encodeURIComponent(host)}`,
-  );
-  return data.tenant;
-}
-
 export async function assignTenantDomain(
   slug: string,
   host: string,

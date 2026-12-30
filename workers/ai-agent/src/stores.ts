@@ -345,3 +345,20 @@ export async function logDecision(args: {
   });
   if (error) console.error(`logDecision failed (${args.type}):`, error.message);
 }
+
+/**
+ * Live status. Agents are loaded once per cycle, which can run for minutes, so
+ * re-read before trading: Stop / Pause / Revoke must win. `null` = could not read.
+ */
+export async function isAgentActive(agentId: string): Promise<boolean | null> {
+  const { data, error } = await getSupabase()
+    .from('ai_agents')
+    .select('status')
+    .eq('id', agentId)
+    .maybeSingle();
+  if (error) {
+    console.warn(`[status] could not re-read agent ${agentId}: ${error.message}`);
+    return null;
+  }
+  return data?.status === 'active';
+}

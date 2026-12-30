@@ -84,7 +84,7 @@ export function HomePage() {
               </Link>
             </div>
             <p className="mt-4 text-[11px] font-semibold text-fg-subtle">
-              No code · self-custody · live on {'{you}'}.{TENANT_BASE_DOMAIN} or your own domain
+              No code · self-custody · live on {'{you}'}.{TENANT_BASE_DOMAIN}
             </p>
           </div>
         </div>
@@ -152,7 +152,7 @@ export function HomePage() {
               {
                 icon: <IconGlobe size={15} />,
                 title: 'Your handle or your domain',
-                body: `Live at {you}.${TENANT_BASE_DOMAIN}, or point your own domain at it. Your logo, your name, your socials.`,
+                body: `Live at {you}.${TENANT_BASE_DOMAIN}, and your own domain can forward to it. Your logo, your name, your socials.`,
               },
               {
                 icon: <IconTwitch size={15} />,

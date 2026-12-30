@@ -8,6 +8,16 @@ function required(name: string): string {
   return v;
 }
 
+/** Without an agent id this would place forced orders for every user. */
+function forcedMonitorAction(): string | null {
+  const action = (process.env.FORCE_MONITOR_ACTION ?? '').trim().toLowerCase() || null;
+  if (action && process.env.HL_ENV !== 'testnet' && !process.env.FORCE_MONITOR_AGENT_ID?.trim()) {
+    console.error('[config] FORCE_MONITOR_ACTION ignored: set FORCE_MONITOR_AGENT_ID on mainnet');
+    return null;
+  }
+  return action;
+}
+
 export const config = {
   supabaseUrl: required('SUPABASE_URL'),
   supabaseServiceRoleKey: required('SUPABASE_SERVICE_ROLE_KEY'),
@@ -65,10 +75,10 @@ export const config = {
   /**
    * Bypass LLM on open positions and force this monitor action once per cycle.
    * Values: hold | add | dca | trim | exit | cut | flip (flip = close + open opposite same cycle).
-   * Scope with FORCE_MONITOR_AGENT_ID / FORCE_MONITOR_SYMBOL — unset = all.
+   * Scope with FORCE_MONITOR_AGENT_ID / FORCE_MONITOR_SYMBOL. Mainnet needs the agent id.
    * Remove after testing; this places real orders when dry_run is false.
    */
-  forceMonitorAction: (process.env.FORCE_MONITOR_ACTION ?? '').trim().toLowerCase() || null,
+  forceMonitorAction: forcedMonitorAction(),
   forceMonitorAgentId: (process.env.FORCE_MONITOR_AGENT_ID ?? '').trim() || null,
   forceMonitorSymbol: (process.env.FORCE_MONITOR_SYMBOL ?? '').trim().toUpperCase() || null,
   forceTrimPct: Number(process.env.FORCE_TRIM_PCT ?? '0.25'),

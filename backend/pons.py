@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Tuple
@@ -226,7 +227,8 @@ def candidate_quote_tokens() -> List[Dict[str, Any]]:
 # --------------------------------------------------------------------------- #
 
 _quotes_lock = threading.Lock()
-_quotes_cache: Dict[str, Any] = {"key": None, "quotes": None}
+_quotes_cache: Dict[str, Any] = {"key": None, "quotes": None, "at": 0.0}
+_QUOTES_MIN_REBUILD_S = 60  # `refresh=true` is public
 
 
 def _quotes_identity() -> Tuple[str, str, Tuple[str, ...]]:
@@ -298,6 +300,8 @@ def quote_assets(force: bool = False) -> List[Dict[str, Any]]:
     key = _quotes_identity()
     with _quotes_lock:
         cached = _quotes_cache["quotes"]
+        if time.monotonic() - _quotes_cache["at"] < _QUOTES_MIN_REBUILD_S:
+            force = False
         if not force and cached is not None and _quotes_cache["key"] == key:
             return list(cached)
         try:
@@ -309,6 +313,7 @@ def quote_assets(force: bool = False) -> List[Dict[str, Any]]:
             return [_native_eth_quote()]
         _quotes_cache["key"] = key
         _quotes_cache["quotes"] = quotes
+        _quotes_cache["at"] = time.monotonic()
         logger.info("pons quote list rebuilt (%s assets)", len(quotes))
         return list(quotes)
 

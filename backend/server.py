@@ -228,6 +228,23 @@ _last_earnings_null_rewarm: float = 0.0  # Timestamp of last periodic earnings r
 _gemini_cache: Dict[str, Dict[str, Any]] = {}
 _gemini_cache_lock = asyncio.Lock()
 GEMINI_CACHE_TTL_SECONDS = 4 * 60 * 60  # 4 hours
+_gemini_key_locks: Dict[str, asyncio.Lock] = {}
+# Every fresh analysis is a paid call. This caps the daily bill per replica no
+# matter how many accounts ask; cached answers are not counted.
+GEMINI_MAX_FRESH_PER_DAY = int(os.getenv("GEMINI_MAX_FRESH_PER_DAY", "100") or 100)
+_gemini_spend: Dict[str, Any] = {"day": "", "count": 0}
+
+
+def _take_gemini_call(day: str) -> bool:
+    if _gemini_spend["day"] != day:
+        _gemini_spend.update(day=day, count=0)
+        for store in (_gemini_cache, _gemini_key_locks):  # keys end with the day
+            for key in [k for k in store if not k.endswith(day)]:
+                del store[key]
+    if _gemini_spend["count"] >= GEMINI_MAX_FRESH_PER_DAY:
+        return False
+    _gemini_spend["count"] += 1
+    return True
 
 # CoinGecko symbol to coin ID mapping for crypto
 COINGECKO_SYMBOL_MAP = {
@@ -1119,7 +1136,9 @@ async def verify_privy_token(
     try:
         # Get the signing key from JWKS
         jwks_client = _get_privy_jwks_client()
-        signing_key = jwks_client.get_signing_key_from_jwt(token)
+        # In a thread: a token with an unknown key id makes this fetch Privy's
+        # keys again, which would freeze every other request while it waits.
+        signing_key = await asyncio.to_thread(jwks_client.get_signing_key_from_jwt, token)
         
         # Verify and decode the token
         payload = jwt.decode(
@@ -1423,6 +1442,9 @@ CRYPTO_METADATA = {
 
 # List of crypto coins to fetch
 CRYPTO_COINS = list(CRYPTO_METADATA.keys())
+_CRYPTO_SYMBOLS = {
+    str(x).upper() for coin, m in CRYPTO_METADATA.items() for x in (coin, m.get("symbol"), m.get("displayName")) if x
+}
 SPOT_ONLY_COINS = (
     {k for k, v in CRYPTO_METADATA.items() if v.get("isSpotOnly")}
     | {k for k, v in ASSET_METADATA.items() if v.get("isSpotOnly")}
@@ -2738,7 +2760,6 @@ async def startup():
     except Exception as e:
         logger.warning("Failed to resize default executor: %s", e)
 
-    _sync_verified_custom_hosts()
     asyncio.create_task(asyncio.to_thread(pons_mod.warmup_quote_assets))
     logger.info("Hypertrade API started")
 
@@ -2757,14 +2778,25 @@ async def shutdown():
     logger.info("Hypertrade API shutdown")
 
 
+# One page can need a dozen Hyperliquid reads. Sent all at once, some get a 429
+# even when we are far below the per-minute limit.
+_hl_slots = asyncio.Semaphore(4)
+_HL_RETRY_WAITS = (0.5, 1.5)
+
+
 async def fetch_hyperliquid(request_type: str, params: dict = None) -> Any:
-    """Make a request to Hyperliquid API"""
+    """Make a request to Hyperliquid API, retrying briefly when rate-limited."""
     payload = {"type": request_type}
     if params:
         payload.update(params)
     
     try:
-        response = await http_client.post(HYPERLIQUID_API_URL, json=payload)
+        for wait in (*_HL_RETRY_WAITS, None):
+            async with _hl_slots:
+                response = await http_client.post(HYPERLIQUID_API_URL, json=payload)
+            if response.status_code != 429 or wait is None:
+                break
+            await asyncio.sleep(wait)
         response.raise_for_status()
         return response.json()
     except httpx.HTTPError as e:
@@ -3244,27 +3276,6 @@ async def _attach_verified_twitch(rows: List[Dict[str, Any]], privy_user_id: str
 def _pair_is_own(pair: Optional[Dict[str, Any]]) -> bool:
     """Activate = tenant_builder_wallets.status=active. `live` is a public-view field, not a column."""
     return bool(pair and pair.get("status") == "active")
-
-
-def _sync_verified_custom_hosts() -> None:
-    """CORS allowlist = verified hostnames on *live* apps only (same as by-host)."""
-    if not supabase:
-        return
-    if not tenant_domains_mod.verified_hosts_stale() and tenant_domains_mod.cached_verified_hosts():
-        return
-    try:
-        found = (
-            supabase.table("tenants")
-            .select("custom_domain")
-            .eq("status", "live")
-            .not_.is_("custom_domain_verified_at", "null")
-            .execute()
-        )
-        tenant_domains_mod.replace_verified_hosts(
-            (r.get("custom_domain") or "") for r in (found.data or [])
-        )
-    except Exception as e:
-        logger.warning("custom domain CORS cache: %s", e)
 
 
 async def _assert_preview_live_room(
@@ -4257,7 +4268,6 @@ async def _detach_custom_host(host: Optional[str]) -> None:
     host = (host or "").strip().lower()
     if not host:
         return
-    tenant_domains_mod.forget_verified_host(host)
     await tenant_domains_mod.vercel_detach_domain(host)
 
 
@@ -4323,49 +4333,35 @@ async def _assert_custom_domain_gate(auth_user: PrivyAuthUser, row: Dict[str, An
 
 
 @api_router.get("/tenants/by-host")
-async def get_tenant_by_host(host: str = Query(..., min_length=3, max_length=253)):
-    """Public: hostname → live app (`{slug}.builderpad.xyz` or a creator CNAME)."""
+async def get_tenant_by_host(
+    response: Response, host: str = Query(..., min_length=3, max_length=253)
+):
+    """Public: creator-owned domain → the app address it forwards to.
+
+    Creator domains are not allowed origins, so this one public read answers any
+    origin. Nothing else on the API does."""
+    any_origin = {"Access-Control-Allow-Origin": "*"}
+    response.headers.update(any_origin)
+    not_found = HTTPException(status_code=404, detail="Tenant not found", headers=any_origin)
     if not supabase:
-        raise HTTPException(status_code=503, detail="Database not available")
+        raise HTTPException(status_code=503, detail="Database not available", headers=any_origin)
     try:
         normalized = tenant_domains_mod.normalize_lookup_host(host)
     except tenants_mod.TenantError:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    pad_slug = tenant_domains_mod.platform_tenant_slug(normalized)
-    if pad_slug:
-        res = await asyncio.to_thread(
-            lambda: supabase.table("tenants")
-            .select("*")
-            .eq("slug", pad_slug)
-            .eq("status", "live")
-            .limit(1)
-            .execute()
-        )
-    else:
-        res = await asyncio.to_thread(
-            lambda: supabase.table("tenants")
-            .select("*")
-            .eq("custom_domain", normalized)
-            .not_.is_("custom_domain_verified_at", "null")
-            .eq("status", "live")
-            .limit(1)
-            .execute()
-        )
+        raise not_found
+    res = await asyncio.to_thread(
+        lambda: supabase.table("tenants")
+        .select("slug")
+        .eq("custom_domain", normalized)
+        .not_.is_("custom_domain_verified_at", "null")
+        .eq("status", "live")
+        .limit(1)
+        .execute()
+    )
     row = (res.data or [None])[0]
     if not row:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    summaries = await _attribution_summaries_by_tenant([str(row["id"])])
-    hl_stats = await _hl_builder_by_tenant([row], platform_builder=BUILDER_ADDRESS)
-    empty = tenants_mod.summarize_attributions([])
-    tid = str(row.get("id") or "").lower()
-    return {
-        "tenant": await _tenant_public(
-            row,
-            attribution=summaries.get(tid, empty),
-            hl_builder=hl_stats.get(tid),
-            with_creator=True,
-        )
-    }
+        raise not_found
+    return {"slug": row["slug"], "url": tenants_mod.public_tenant_url(row["slug"])}
 
 
 @api_router.post("/tenants/{slug}/domain")
@@ -4452,13 +4448,7 @@ async def verify_tenant_domain(
         .execute()
     )
     updated = (res.data or [{**row, "custom_domain_verified_at": now}])[0]
-    tenant_domains_mod.remember_verified_host(host)
-    logger.info(
-        "custom domain verified host=%s slug=%s — add https://%s to Privy allowed origins",
-        host,
-        row.get("slug"),
-        host,
-    )
+    logger.info("custom domain verified host=%s slug=%s", host, row.get("slug"))
     return {"tenant": await _tenant_public(updated, include_owner=True)}
 
 
@@ -5104,6 +5094,19 @@ async def record_tenant_order(
 
 
 _TENANT_SETTLE_MAX_WALLETS = 8
+# Each wallet costs two heavy Hyperliquid calls and the IP budget is shared with
+# market data, so cap them per replica. Skipped wallets settle on a later call.
+_TENANT_SETTLE_WALLETS_PER_MIN = 10
+_tenant_settle_times: List[float] = []
+
+
+def _take_tenant_settle_slot() -> bool:
+    now = time.monotonic()
+    _tenant_settle_times[:] = [t for t in _tenant_settle_times if now - t < 60]
+    if len(_tenant_settle_times) >= _TENANT_SETTLE_WALLETS_PER_MIN:
+        return False
+    _tenant_settle_times.append(now)
+    return True
 
 
 def _tenant_row_created_ms(row: Dict[str, Any]) -> Optional[int]:
@@ -5166,20 +5169,25 @@ async def _settle_tenant_attributions(
     tenant_id: str,
     wallets: Optional[List[str]] = None,
 ) -> int:
-    """Join HL userFills.builderFee onto attribution rows as (wallet, oid)."""
+    """Join HL userFills.builderFee onto attribution rows as (wallet, oid, cloid)."""
     if not supabase:
         return 0
-    found = await asyncio.to_thread(
-        lambda: supabase.table("tenant_order_attributions")
-        .select("id, wallet_address, oid, created_at")
-        .eq("tenant_id", tenant_id)
-        .not_.is_("oid", "null")
-        .execute()
-    )
-    rows = found.data or []
+    wanted = {w.lower() for w in (wallets or []) if w}
+
+    def _read() -> Any:
+        q = (
+            supabase.table("tenant_order_attributions")
+            .select("id, wallet_address, oid, cloid, created_at, fill_count")
+            .eq("tenant_id", tenant_id)
+            .not_.is_("oid", "null")
+        )
+        if wanted:
+            q = q.in_("wallet_address", sorted(wanted))
+        return q.order("created_at", desc=True).limit(500).execute()
+
+    rows = (await asyncio.to_thread(_read)).data or []
     if not rows:
         return 0
-    wanted = {w.lower() for w in (wallets or []) if w}
     grouped: Dict[str, List[Dict[str, Any]]] = {}
     for row in rows:
         w = str(row.get("wallet_address") or "").lower()
@@ -5190,6 +5198,9 @@ async def _settle_tenant_attributions(
         grouped.setdefault(w, []).append(row)
     updated = 0
     for wallet in list(grouped.keys())[:_TENANT_SETTLE_MAX_WALLETS]:
+        if not _take_tenant_settle_slot():
+            logger.warning("tenant settle: per-minute limit reached, will settle later")
+            break
         starts = [_tenant_row_created_ms(r) for r in grouped[wallet]]
         start_ms = min((s for s in starts if s), default=None)
         if start_ms:
@@ -5204,8 +5215,10 @@ async def _settle_tenant_attributions(
             except (TypeError, ValueError):
                 continue
             agg = by_oid.get(oid)
-            if not agg:
+            if not agg or not tenants_mod.fill_belongs_to_order(agg, row):
                 continue
+            if int(row.get("fill_count") or 0) == int(agg.get("fill_count") or 0):
+                continue  # already recorded
             await asyncio.to_thread(
                 lambda r=row, a=agg: supabase.table("tenant_order_attributions")
                 .update(tenants_mod.settlement_patch(a))
@@ -5370,6 +5383,7 @@ async def _builder_shares_by_tenant(
         lambda: supabase.table("tenant_order_attributions")
         .select("tenant_id, filled_notional_usd")
         .in_("tenant_id", ids)
+        .gt("filled_notional_usd", 0)
         .execute()
     )
     desk: Dict[str, float] = {}
@@ -5404,6 +5418,7 @@ async def _attribution_summaries_by_tenant(tenant_ids: List[str]) -> Dict[str, D
             "tenant_id, est_builder_fee_usd, settled_builder_fee_usd, filled_notional_usd"
         )
         .in_("tenant_id", tenant_ids)
+        .gt("filled_notional_usd", 0)
         .execute()
     )
     grouped: Dict[str, List[Dict[str, Any]]] = {}
@@ -5636,6 +5651,8 @@ async def rewards_dev_simulate_cash(
             status_code=403,
             detail="Disabled. Set ENABLE_UR_TEST_WALLET_IMPORT=1 to use the rewards simulator.",
         )
+    if not privy_import.is_ur_test_privy_user(auth_user.user_id):
+        raise HTTPException(status_code=403, detail="Only for the configured QA user.")
     if not supabase:
         raise HTTPException(status_code=503, detail="Database not available")
 
@@ -7052,26 +7069,33 @@ async def get_gemini_analysis(
     if not GEMINI_API_KEY:
         raise HTTPException(status_code=500, detail="GEMINI_API_KEY is not configured")
     
-    symbol = symbol.upper()
-    meta = _asset_meta_for_symbol(symbol)
-    
-    # Determine category if not provided
-    if not category:
-        if symbol in CRYPTO_COINS:
-            category = "crypto"
-        elif meta:
-            category = meta.get("category", "stock")
-        elif symbol in FOREX_METADATA:
-            category = "forex"
-        else:
-            category = "stock"  # default for HIP-3 assets
-    
+    # Symbol, category and language all end up in a paid prompt, so none of them
+    # is taken from the caller as free text.
+    symbol = symbol.strip().upper()
+    meta = _asset_meta_for_symbol(symbol) or _asset_meta_for_symbol(symbol.split(":")[-1])
+    if symbol in _CRYPTO_SYMBOLS:
+        category = "crypto"
+    elif meta:
+        category = meta.get("category", "stock")
+    else:
+        raise HTTPException(status_code=404, detail="Analysis is not available for this asset")
+
     effective_lang = (lang or "en").lower().strip()
+    if effective_lang not in _LANG_NAMES:
+        effective_lang = "en"
     issuer_name = str((meta or {}).get("name") or symbol)
 
     # Check cache first (shared across all users, 4-hour TTL)
     et_day = datetime.now(timezone.utc).astimezone(_NY_TZ).date().isoformat()
     cache_key = f"{symbol}:{issuer_name}:{category}:{effective_lang}:{et_day}"
+    # One paid call per answer, however many people ask at the same moment.
+    async with _gemini_key_locks.setdefault(cache_key, asyncio.Lock()):
+        return await _cached_gemini_analysis(cache_key, et_day, symbol, category, effective_lang)
+
+
+async def _cached_gemini_analysis(
+    cache_key: str, et_day: str, symbol: str, category: str, effective_lang: str
+) -> Dict[str, Any]:
     cached = None
     is_cache_fresh = False
     
@@ -7086,6 +7110,12 @@ async def get_gemini_analysis(
             else:
                 logger.info(f"Gemini cache stale for {symbol} (age: {int(cached_age)}s), will try to refresh")
     
+    if not _take_gemini_call(et_day):
+        logger.warning("Gemini daily limit reached (GEMINI_MAX_FRESH_PER_DAY)")
+        if cached:
+            return cached["data"]
+        raise HTTPException(status_code=503, detail="AI analysis is busy today. Please try again tomorrow.")
+
     # Cache miss or stale - try to fetch fresh data
     logger.info(f"Fetching Gemini analysis with Google Search for {symbol} ({category})")
     
@@ -15095,7 +15125,7 @@ async def _resolve_payout_spender(
 #   2. UR_API_SIGNER_PRIVKEY_MAINNET + UR_RELAYER_PRIVKEYS_MAINNET
 #   3. (Add Money only) UR_DEPOSIT_GATEWAY_ARB_MAINNET +
 #      UR_AMBIRE_7702_DELEGATE_ARB_MAINNET
-# Webhook signer auto-accepts both Sepolia + Mainnet UR addresses already.
+# Webhook signer accepts only the UR address for the active UR_ENV.
 # The testnet region/route block then becomes moot (real users cash out to
 # Arbitrum mainnet USDC, which is HL-compatible — single-chain UX).
 # ===========================================================================
@@ -15297,6 +15327,64 @@ async def ur_withdraw_quote(
     }
 
 
+_UR_UNCONFIRMED = "outcome_unknown"
+_UR_UNCONFIRMED_HOLD = timedelta(minutes=10)
+
+
+def _ur_outcome_unknown(exc: Exception) -> bool:
+    """True when UR may have moved the money although we got no clear answer."""
+    if isinstance(exc, ur_api.URError):
+        if exc.ur_code is not None or exc.http_status is None:
+            return False  # UR said no, or nothing was sent
+        if "no healthy upstream" in str(exc.body or "").lower():
+            return False  # never reached UR's service
+        return not 400 <= exc.http_status < 500
+    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
+        return False  # never connected
+    return isinstance(exc, httpx.TransportError)
+
+
+async def _raise_if_ur_outcome_unknown(job: Dict[str, Any], exc: Exception) -> None:
+    """Never report such a payment as simply failed: a retry could pay twice."""
+    if not _ur_outcome_unknown(exc):
+        return
+    logger.error("UR %s job %s has an unknown outcome: %s", job.get("kind"), job["id"], exc)
+    await asyncio.to_thread(
+        ur_db.fail_job, supabase, job_id=job["id"],
+        error_code=_UR_UNCONFIRMED,
+        error_message="Not confirmed. It may still have gone through.",
+    )
+    raise HTTPException(
+        status_code=504,
+        detail=(
+            "We couldn't confirm whether this went through. "
+            "Check your recent transactions before trying again."
+        ),
+    )
+
+
+async def _refuse_repeat_of_unconfirmed(
+    privy_user_id: str, kind: str, currency: str, amount: str
+) -> None:
+    """Hold an identical payment while an earlier one is still unclear."""
+    from decimal import Decimal
+
+    rows = await asyncio.to_thread(
+        ur_db.recent_unconfirmed_jobs, supabase,
+        privy_user_id=privy_user_id, kind=kind, source_token=currency,
+        since_iso=(datetime.utcnow() - _UR_UNCONFIRMED_HOLD).isoformat(),
+        error_code=_UR_UNCONFIRMED,
+    )
+    if any(Decimal(str(r.get("source_amount") or 0)) == Decimal(str(amount)) for r in rows):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The same payment was just sent and may have gone through. Check your "
+                "recent transactions. You can send it again in about 10 minutes."
+            ),
+        )
+
+
 @api_router.post("/ur/withdraw/execute", tags=["ur"])
 async def ur_withdraw_execute(
     req: _UrWithdrawExecuteRequest,
@@ -15344,6 +15432,9 @@ async def ur_withdraw_execute(
             status_code=400, detail=f"Unsupported source_currency {req.source_currency!r}: {exc}"
         )
 
+    await _refuse_repeat_of_unconfirmed(
+        auth_user.user_id, ur_db.JOB_KIND_WITHDRAW, req.source_currency, req.source_amount
+    )
     job = await asyncio.to_thread(
         ur_db.create_job,
         supabase,
@@ -15383,6 +15474,7 @@ async def ur_withdraw_execute(
             permit_s=req.permit_s,
         )
     except ur_api.URError as exc:
+        await _raise_if_ur_outcome_unknown(job, exc)
         logger.warning("UR withdraw submit failed for job %s: %s", job["id"], exc)
         await asyncio.to_thread(
             ur_db.fail_job,
@@ -15397,6 +15489,7 @@ async def ur_withdraw_execute(
             "dispatch_error": _hide_urls(str(exc)),
         }
     except Exception as exc:  # noqa: BLE001
+        await _raise_if_ur_outcome_unknown(job, exc)
         logger.exception("UR withdraw submit crashed for job %s", job["id"])
         await asyncio.to_thread(
             ur_db.fail_job,
@@ -16101,12 +16194,11 @@ async def ur_payout_verify_contact(
         )
     except ur_api.URError as exc:
         logger.warning(
-            "UR verify-contact failed urid=%s contact_keys=%s err=%s body=%s",
-            ur_id, list(contact.keys()), exc, getattr(exc, "body", None),
+            "UR verify-contact failed urid=%s contact_keys=%s http=%s code=%s",
+            ur_id, list(contact.keys()), exc.http_status, exc.ur_code,
         )
         raise HTTPException(status_code=400, detail=f"verify-contact failed: {exc}")
     result = resp.get("result") or {}
-    logger.info("UR verify-contact raw result urid=%s result=%s", ur_id, result)
     # Normalise ref params — UR may nest or flatten {contactId, purposeId, refId}.
     params = result.get("clientPayoutRefParams")
     contact_id = None
@@ -16140,8 +16232,8 @@ async def ur_payout_verify_contact(
             "creditorCity": req.creditor.city,
         }
         logger.warning(
-            "UR verify-contact empty contact urid=%s sent=%s result=%s",
-            ur_id, sent, result,
+            "UR verify-contact empty contact urid=%s creditorCountry=%s result_keys=%s",
+            ur_id, req.creditor.country, list(result),
         )
         raise HTTPException(
             status_code=422,
@@ -16245,6 +16337,9 @@ async def ur_payout_execute(
     except (ValueError, ArithmeticError) as exc:
         raise HTTPException(status_code=400, detail=f"Invalid amount: {exc}")
 
+    await _refuse_repeat_of_unconfirmed(
+        auth_user.user_id, ur_db.JOB_KIND_PAYOUT, req.currency, req.amount
+    )
     job = await asyncio.to_thread(
         ur_db.create_job,
         supabase,
@@ -16280,6 +16375,7 @@ async def ur_payout_execute(
             metadata=req.metadata,
         )
     except ur_api.URError as exc:
+        await _raise_if_ur_outcome_unknown(job, exc)
         logger.warning("UR payout submit failed for job %s: %s", job["id"], exc)
         await asyncio.to_thread(
             ur_db.fail_job, supabase, job_id=job["id"],
@@ -16288,6 +16384,7 @@ async def ur_payout_execute(
         latest = await asyncio.to_thread(ur_db.get_job, supabase, job["id"])
         return {"job": _serialise_job(latest or job), "dispatch_error": _hide_urls(str(exc))}
     except Exception as exc:  # noqa: BLE001
+        await _raise_if_ur_outcome_unknown(job, exc)
         logger.exception("UR payout submit crashed for job %s", job["id"])
         await asyncio.to_thread(
             ur_db.fail_job, supabase, job_id=job["id"],
@@ -16430,6 +16527,9 @@ async def ur_transfer_execute(
     except (ValueError, ArithmeticError) as exc:
         raise HTTPException(status_code=400, detail=f"Invalid amount: {exc}")
 
+    await _refuse_repeat_of_unconfirmed(
+        auth_user.user_id, ur_db.JOB_KIND_TRANSFER, req.currency, req.amount
+    )
     job = await asyncio.to_thread(
         ur_db.create_job,
         supabase,
@@ -16462,6 +16562,7 @@ async def ur_transfer_execute(
             permit_s=req.permit_s,
         )
     except ur_api.URError as exc:
+        await _raise_if_ur_outcome_unknown(job, exc)
         logger.warning("UR transfer submit failed for job %s: %s", job["id"], exc)
         await asyncio.to_thread(
             ur_db.fail_job, supabase, job_id=job["id"],
@@ -16470,6 +16571,7 @@ async def ur_transfer_execute(
         latest = await asyncio.to_thread(ur_db.get_job, supabase, job["id"])
         return {"job": _serialise_job(latest or job), "dispatch_error": _hide_urls(str(exc))}
     except Exception as exc:  # noqa: BLE001
+        await _raise_if_ur_outcome_unknown(job, exc)
         logger.exception("UR transfer submit crashed for job %s", job["id"])
         await asyncio.to_thread(
             ur_db.fail_job, supabase, job_id=job["id"],
@@ -17567,6 +17669,14 @@ def _verify_ur_webhook_request(
     )
 
 
+def _ur_webhook_signed_with_v2(raw_body: bytes, headers: Any) -> bool:
+    import ur_webhook_crypto
+
+    return bool(ur_webhook_crypto.verify_webhook_headers_v2(
+        raw_body, headers, allowed_signers=_ur_webhook_allowed_signers(),
+    ))
+
+
 def _ur_webhook_event_id(
     *,
     request_id: Optional[str],
@@ -18650,6 +18760,10 @@ async def _handle_ur_webhook_inbound(
     signer = _verify_ur_webhook_request(raw, request.headers)
     if os.getenv("UR_WEBHOOK_VERIFY", "1").strip() != "0" and not signer:
         raise HTTPException(status_code=401, detail="invalid webhook signature")
+    if signer and not _ur_webhook_signed_with_v2(raw, request.headers):
+        # V1 signs the body only. Trusting the header here would let a captured
+        # event be replayed under new ids, so dedupe on the signed body instead.
+        req_id_hdr = None
 
     try:
         payload = json.loads((raw or b"").decode("utf-8") or "{}")
@@ -21079,10 +21193,14 @@ async def stop_ai_agent(agent_id: str, auth_user: PrivyAuthUser = Depends(verify
     left for the user to manage (they own the account)."""
     if not supabase:
         raise HTTPException(status_code=503, detail="AI agents not configured")
-    _get_owned_agent(agent_id, auth_user.user_id)
+    row = _get_owned_agent(agent_id, auth_user.user_id)
+    # A draft or revoked agent marked "stopped" could be activated again without
+    # the slot check, and revoke is meant to be final.
+    if row["status"] in ("draft", "revoked"):
+        raise HTTPException(status_code=409, detail="This agent is not running")
     supabase.table("ai_agents").update({"status": "stopped"}).eq("id", agent_id).eq(
         "privy_user_id", auth_user.user_id
-    ).execute()
+    ).in_("status", ["active", "paused"]).execute()
     return {"ok": True}
 
 
@@ -21119,9 +21237,15 @@ async def revoke_ai_agent(agent_id: str, auth_user: PrivyAuthUser = Depends(veri
     except Exception as e:  # noqa: BLE001
         logger.warning(f"[ai-agents] revoke HL check failed (non-fatal): {e}")
 
-    supabase.table("ai_agents").update(
-        {"status": "revoked", "updated_at": datetime.now(timezone.utc).isoformat()}
-    ).eq("id", agent_id).eq("privy_user_id", auth_user.user_id).execute()
+    # Revoke is final, so the keys are of no use to us any more. Dropping them means
+    # a signature the user skipped on HL cannot leave a working key behind here.
+    supabase.table("ai_agents").update({
+        "status": "revoked",
+        "hl_agent_key_ciphertext": "",
+        "coinglass_key_ciphertext": None,
+        "model_keys_ciphertext": None,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }).eq("id", agent_id).eq("privy_user_id", auth_user.user_id).execute()
     return {"ok": True, "stillApprovedOnHl": still_approved}
 
 
@@ -21504,6 +21628,18 @@ def _ur_enabled() -> bool:
     return (os.getenv("UR_ENABLED", "") or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _ur_unsafe_mainnet_settings() -> List[str]:
+    """Settings that are fine on testnet but would open live banking to fraud."""
+    if ur_api.UR_ENV != "mainnet":
+        return []
+    problems = []
+    if os.getenv("UR_WEBHOOK_VERIFY", "1").strip() == "0":
+        problems.append("UR_WEBHOOK_VERIFY=0 (anyone could send fake bank events)")
+    if not (os.getenv("PRIVY_APP_SECRET", "") or "").strip():
+        problems.append("PRIVY_APP_SECRET is not set (wallet ownership is not checked)")
+    return problems
+
+
 @app.middleware("http")
 async def ur_kill_switch_middleware(request: Request, call_next):
     if request.url.path.startswith(_UR_PATH_PREFIXES) and not _ur_enabled():
@@ -21511,13 +21647,21 @@ async def ur_kill_switch_middleware(request: Request, call_next):
         return JSONResponse(
             status_code=404, content={"detail": "Banking is not available."}
         )
+    if request.url.path.startswith(_UR_PATH_PREFIXES):
+        problems = _ur_unsafe_mainnet_settings()
+        if problems:
+            logger.error("Live banking is blocked until fixed: %s", "; ".join(problems))
+            return JSONResponse(
+                status_code=503, content={"detail": "Banking is not available right now."}
+            )
     return await call_next(request)
 
 
 # CORS: Restrict to known origins (mobile apps bypass CORS entirely)
 # BuilderPad console is builderpad.xyz / www. Tenant apps are `{slug}.builderpad.xyz`
-# (wildcard matcher below) plus verified creator CNAMEs. HyperTrade marketing stays
-# listed because it shares this API. Auth is Privy Bearer — not cookies.
+# (wildcard matcher below). Creator-owned domains are never listed: they only forward
+# to the slug address (GET /tenants/by-host answers any origin). HyperTrade marketing
+# stays listed because it shares this API. Auth is Privy Bearer — not cookies.
 # Each host still needs Privy allowed origins (dashboard; wildcard OK for subdomains).
 ALLOWED_ORIGINS = [
     "https://builderpad.xyz",
@@ -21540,10 +21684,7 @@ class BuilderPadCORS(CORSMiddleware):
     def is_allowed_origin(self, origin: str) -> bool:
         if super().is_allowed_origin(origin):
             return True
-        if tenant_domains_mod.origin_is_platform_wildcard(origin):
-            return True
-        _sync_verified_custom_hosts()
-        return tenant_domains_mod.origin_is_verified_custom(origin)
+        return tenant_domains_mod.origin_is_platform_wildcard(origin)
 
 
 # In development, also allow localhost

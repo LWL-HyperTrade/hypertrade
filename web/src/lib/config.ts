@@ -56,7 +56,7 @@ export function isExternalHref(href: string): boolean {
 
 /**
  * Path on the BuilderPad console (apex). Relative on apex / path-tenant preview;
- * absolute `https://{TENANT_BASE_DOMAIN}/…` from a creator or custom host so `/apps`
+ * absolute `https://{TENANT_BASE_DOMAIN}/…` from a creator host so `/apps`
  * is not swallowed by the branded app router.
  */
 export function consoleHref(path = '/'): string {

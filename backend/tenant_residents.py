@@ -118,19 +118,6 @@ def normalize_persona(raw: Any) -> Dict[str, Any]:
     return out
 
 
-def _clean_url(v: Any, *, label: str) -> str:
-    text = str(v or "").strip()
-    if not text:
-        return ""
-    if len(text) > URL_MAX:
-        raise ResidentError(f"{label} URL is too long")
-    if ".." in text:
-        raise ResidentError(f"{label} must be an https URL")
-    if _PRESET_PATH_RE.fullmatch(text) or _HTTPS_RE.fullmatch(text):
-        return text
-    raise ResidentError(f"{label} must be an https URL")
-
-
 def normalize_avatar(raw: Any) -> Dict[str, Any]:
     """Sanitize `tenants.avatar`. Presets only until the upload sanitizer exists.
 
@@ -146,7 +133,11 @@ def normalize_avatar(raw: Any) -> Dict[str, Any]:
         raise ResidentError("Custom avatar models are not available yet")
     if kind != "preset":
         raise ResidentError("avatar.kind must be preset")
-    poster = _clean_url(raw.get("poster_url"), label="Poster")
+    # Our own poster files only: an outside image would hand every visitor's IP
+    # address to whoever hosts it (same rule as logos).
+    poster = str(raw.get("poster_url") or "").strip()
+    if ".." in poster or not _PRESET_PATH_RE.fullmatch(poster):
+        poster = ""
     preset = str(raw.get("preset_id") or "").strip().lower()
     preset = _PRESET_ALIASES.get(preset, preset)
     if preset not in AVATAR_PRESETS:

@@ -16,7 +16,8 @@ Public URL (v1):
 
 Apex `builderpad.xyz` is the console. Local/dev still uses `/t/{slug}`.
 Activated builders (live=own) can attach one creator-owned hostname
-(TXT + CNAME → the Vite Vercel project). Preview apps cannot.
+(TXT + CNAME → the Vite Vercel project). It only forwards to the public URL
+above. Preview apps cannot.
 See BUILDERPAD.md → Custom domains.
 """
 from __future__ import annotations
@@ -37,8 +38,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Console + `{slug}.builderpad.xyz`. Override with BUILDERPAD_PUBLIC_DOMAIN
-# (hostname only, no https://). Custom creator CNAMEs are a separate host
-# on the same Vite project (see tenant_domains.py).
+# (hostname only, no https://). Custom creator CNAMEs land on the same Vite
+# project and forward here (see tenant_domains.py).
 def _public_base_domain() -> str:
     v = (os.getenv("BUILDERPAD_PUBLIC_DOMAIN") or "builderpad.xyz").strip().lower()
     v = v.replace("https://", "").replace("http://", "").split("/")[0].strip().lstrip(".")
@@ -806,8 +807,11 @@ def normalize_catalog(
 
 
 def reject_live_identity_patch(row: Dict[str, Any], payload: Dict[str, Any]) -> None:
-    """Live apps cannot change name / logo / bio / socials / catalog / handle."""
-    if (row.get("status") or "") != "live":
+    """Published apps cannot change name / bio / socials / catalog / handle.
+
+    Archived counts as published: otherwise archive → rename → restore would put
+    a new identity on an address people already trust."""
+    if (row.get("status") or "draft") == "draft":
         return
     locked = [k for k in LIVE_LOCKED_FIELDS if k in payload]
     if locked:
@@ -1387,6 +1391,8 @@ def aggregate_user_fills_by_oid(fills: Any) -> Dict[int, Dict[str, Any]]:
             oid,
             {"filled_notional_usd": 0.0, "settled_builder_fee_usd": 0.0, "fill_count": 0},
         )
+        if fill.get("cloid"):
+            rec["cloid"] = str(fill["cloid"]).lower()
         rec["filled_notional_usd"] += px * sz
         rec["settled_builder_fee_usd"] += fee
         rec["fill_count"] += 1
@@ -1394,6 +1400,18 @@ def aggregate_user_fills_by_oid(fills: Any) -> Dict[int, Dict[str, Any]]:
         rec["filled_notional_usd"] = round(float(rec["filled_notional_usd"]), 8)
         rec["settled_builder_fee_usd"] = round(float(rec["settled_builder_fee_usd"]), 8)
     return by_oid
+
+
+def fill_belongs_to_order(agg: Dict[str, Any], row: Dict[str, Any]) -> bool:
+    """Clients report their own oid. Hyperliquid returns the order's cloid on each
+    fill, so without this check anyone could claim trades made elsewhere.
+
+    Only browser reports need it: the API accepts nothing but our BP tag. Rows
+    with any other tag come from our own AI worker, some without a cloid."""
+    want = str(row.get("cloid") or "").lower()
+    if not want.startswith(f"0x{CLOID_TAG}"):
+        return bool(want)
+    return str(agg.get("cloid") or "").lower() == want
 
 
 def settlement_patch(agg: Dict[str, Any]) -> Dict[str, Any]:
@@ -1426,12 +1444,23 @@ def attribution_public(row: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _is_filled(row: Dict[str, Any]) -> bool:
+    try:
+        return float(row.get("filled_notional_usd") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def summarize_attributions(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+    """Public totals. Clients report their own orders, so only those with a fill
+    confirmed by Hyperliquid count."""
     orders = 0
     est = 0.0
     settled = 0.0
     filled = 0.0
     for row in rows:
+        if not _is_filled(row):
+            continue
         orders += 1
         try:
             if row.get("est_builder_fee_usd") is not None:

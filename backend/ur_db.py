@@ -462,6 +462,24 @@ def list_user_jobs(
     return list(res.data or [])
 
 
+def recent_unconfirmed_jobs(
+    sb: SupabaseClient, *, privy_user_id: str, kind: str, source_token: str,
+    since_iso: str, error_code: str,
+) -> List[Dict[str, Any]]:
+    """Recent payments still in flight, or whose outcome UR never confirmed."""
+    res = (
+        sb.table(UR_JOBS_TABLE)
+        .select("id,source_amount")
+        .eq("privy_user_id", privy_user_id)
+        .eq("kind", kind)
+        .eq("source_token", source_token)
+        .gte("created_at", since_iso)
+        .or_(f"status.eq.{JOB_STATUS_CREATED},error_code.eq.{error_code}")
+        .execute()
+    )
+    return list(res.data or [])
+
+
 def list_jobs_by_source_tx_hashes(
     sb: SupabaseClient, *, privy_user_id: str, tx_hashes: List[str]
 ) -> List[Dict[str, Any]]:

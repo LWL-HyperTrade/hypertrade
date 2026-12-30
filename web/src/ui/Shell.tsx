@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Outlet, useLocation, Link } from 'react-router-dom';
 import { loginHref, useWebAuth } from '../lib/auth';
-import { isCreatorHost, useBrandedHost } from '../lib/brandedHost';
+import { isTenantSkin, useBrandedHost } from '../lib/brandedHost';
 import { BrandMark } from './BrandMark';
 import { CreatorShell } from './CreatorShell';
 import { LwlByline } from './LwlByline';
@@ -14,7 +14,7 @@ import { IconClose, IconMenu, IconSearch } from './icons';
 export function Shell() {
   const branded = useBrandedHost();
   const { pathname } = useLocation();
-  const skin = isCreatorHost(branded);
+  const skin = isTenantSkin(branded);
   const tradeDesk = /^\/t\/[^/]+\/trade\//.test(pathname) || (skin && /^\/trade\//.test(pathname));
   // Local / preview `/t/{slug}` gets the creator chrome too, so the site can be checked pre-DNS.
   const pathTenant = /^\/t\/[^/]+\/?$/.test(pathname);

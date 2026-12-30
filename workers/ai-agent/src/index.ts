@@ -32,7 +32,7 @@ import {
   mergeCycleHealth,
   persistAgentHealth,
 } from './lib/agentHealth.js';
-import { getOpenPositions, logDecision } from './stores.js';
+import { getOpenPositions, isAgentActive, logDecision } from './stores.js';
 import { refreshResidentTenants } from './lib/tenantBuilder.js';
 import {
   backfillSignalOutcomes,
@@ -141,6 +141,10 @@ async function runAgentCycle(
   openingCache: OpeningDecisionCache,
   opts?: { sharedWalletClaimedSymbols?: Set<string> },
 ): Promise<void> {
+  if ((await isAgentActive(agent.id)) === false) {
+    console.log(`[cycle] agent ${agent.id} was stopped after this cycle began, skipping`);
+    return;
+  }
   const supabase = getSupabase();
   const { data: run } = await supabase
     .from('ai_agent_runs')

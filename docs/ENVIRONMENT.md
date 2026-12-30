@@ -94,6 +94,7 @@ Optional everywhere: market-data keys, demo/testnet grants, AppsFlyer, Apple rev
 | `FINNHUB_KEY`, `ALPHAVANTAGE_KEY`, `FOREXRATE_KEY` | News / fundamentals / FX |
 | `ALPHA_WARMUP_SECRET` | Protects `/api/alpha/warmup-earnings` (`?secret=` or `Authorization: Bearer`) |
 | `GEMINI_API_KEY` | On-demand “Ask AI” blurbs |
+| `GEMINI_MAX_FRESH_PER_DAY` | Most paid AI analyses per day, per replica (default 100). Cached answers are free |
 
 ### Earnings cron (optional — separate Railway service)
 
@@ -142,7 +143,7 @@ See `backend/.env.example` and [BANKING_UR.md](./BANKING_UR.md). Core: `UR_ENABL
 Optional `BUILDERPAD_PUBLIC_DOMAIN` (default `builderpad.xyz`) is the apex. Live apps are `https://{slug}.{domain}`. CORS for that wildcard is in `server.py` — there is **no** `ALLOWED_ORIGINS` env var.  
 Own-builder activation reuses Bridge2 + `BUILDER_ADDRESS` as the preview fallback. HD 1 must stay Standard. Web desk `b` is `tenants.builder_address`; mobile still pins `EXPO_PUBLIC_HL_BUILDER_ADDRESS` until a follow-up.
 
-Custom domains (Activate only) need the Vercel vars below so HTTPS attaches to the Vite project.
+Custom domains (Activate only) forward to `{slug}.{domain}`. They need the Vercel vars below so HTTPS attaches to the Vite project.
 
 | Variable | Purpose |
 |----------|---------|
@@ -156,7 +157,7 @@ Custom domains (Activate only) need the Vercel vars below so HTTPS attaches to t
 | `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` | Optional. Twitch Helix app token for BuilderPad desk LIVE/offline. Unset → overlay still works, `live` is unknown. Not the creator’s Privy Twitch login |
 | `BUILDERPAD_RESIDENTS_ENABLED` | Optional. `1` allows `mode='resident'` agents, the HD 2 resident wallet, and attaching agents to apps ([RESIDENTS.md](./RESIDENTS.md)). Public resident pages read regardless. Needs the AI tables + `builderpad_tenant_residents.sql` |
 
-After a host verifies, add `https://{host}` to Privy **Allowed origins** (same App ID). There is no public Privy API for that list. `{slug}.builderpad.xyz` is already covered by `https://*.builderpad.xyz`.
+Do **not** add creator-owned domains to Privy **Allowed origins** ([why](./BUILDERPAD.md#custom-domains-activated-builders)). `https://*.builderpad.xyz` already covers every app.
 
 Canonical app URL is `https://{slug}.builderpad.xyz` (`BUILDERPAD_PUBLIC_DOMAIN` / `VITE_TENANT_BASE_DOMAIN`).
 

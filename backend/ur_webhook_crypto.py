@@ -64,6 +64,26 @@ def verify_webhook_sig_v2(
     return None
 
 
+def verify_webhook_headers_v2(
+    raw_body: bytes,
+    headers: Any,
+    *,
+    allowed_signers: Set[str],
+) -> Optional[str]:
+    """V2 only: the signature also covers the timestamp and request id."""
+    get = headers.get if hasattr(headers, "get") else (lambda _k, _d=None: None)
+    sig_v2 = get("X-Api-Signature-V2") or get("x-api-signature-v2")
+    ts = get("X-Webhook-Timestamp") or get("x-webhook-timestamp")
+    req_id = get("X-Webhook-Request-Id") or get("x-webhook-request-id")
+    return verify_webhook_sig_v2(
+        raw_body,
+        timestamp=ts,
+        request_id=req_id,
+        signature=sig_v2,
+        allowed_signers=allowed_signers,
+    )
+
+
 def verify_webhook_request(
     raw_body: bytes,
     headers: Any,
@@ -71,19 +91,10 @@ def verify_webhook_request(
     allowed_signers: Set[str],
 ) -> Optional[str]:
     """Accept V2 when present, else fall back to V1."""
-    get = headers.get if hasattr(headers, "get") else (lambda _k, _d=None: None)
-    sig_v2 = get("X-Api-Signature-V2") or get("x-api-signature-v2")
-    ts = get("X-Webhook-Timestamp") or get("x-webhook-timestamp")
-    req_id = get("X-Webhook-Request-Id") or get("x-webhook-request-id")
-    signer = verify_webhook_sig_v2(
-        raw_body,
-        timestamp=ts,
-        request_id=req_id,
-        signature=sig_v2,
-        allowed_signers=allowed_signers,
-    )
+    signer = verify_webhook_headers_v2(raw_body, headers, allowed_signers=allowed_signers)
     if signer:
         return signer
+    get = headers.get if hasattr(headers, "get") else (lambda _k, _d=None: None)
     sig_v1 = get("X-Api-Signature") or get("x-api-signature")
     return verify_webhook_sig_v1(raw_body, sig_v1, allowed_signers=allowed_signers)
 
